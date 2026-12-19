@@ -20,6 +20,7 @@ dist
 backend-springboot/target
 mobile-react-native
 design
+docs
 *.log
 
 # Local lint/security scratch files

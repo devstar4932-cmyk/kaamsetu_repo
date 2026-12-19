@@ -1,8 +1,20 @@
 # KaamSetu
 
+![KaamSetu — Multilingual Civic AI Paperwork Guide](docs/kaggle/thumbnail-card.jpg)
+
 **Voice-first, multilingual AI paperwork preparation assistant for Indian Central & State Government schemes.**
 
 > **Disclaimer:** KaamSetu is an independent AI preparation tool and **not** an official government portal. It helps citizens organize eligibility details and required documents before applying directly on official `.gov.in` portals or at CSC / e-Seva centers.
+
+---
+
+## Visual Showcase
+
+| Live Multilingual Voice (22 Indian Languages) | Zero-PII Document Inspection |
+| :---: | :---: |
+| ![KaamSetu Live Voice Assistant](docs/kaggle/gallery-1-live-voice.jpg) | ![KaamSetu Document Confirmation](docs/kaggle/gallery-2-document-ocr.jpg) |
+
+![KaamSetu End-to-End Architecture](docs/kaggle/gallery-3-architecture.jpg)
 
 ---
 
