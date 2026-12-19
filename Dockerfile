@@ -77,16 +77,19 @@ RUN rm -f ./src/main/resources/static/server.mjs \
   && mvn -B -DskipTests clean package
 
 # ------------------------------------------------------------------------------
-# Stage 5 (Default Target): Unified Google Cloud Run Production Runtime
+# Stage 5 (Default Target): Unified Google Cloud Run Production Runtime (glibc)
+#   Uses eclipse-temurin:21-jre-jammy (glibc) for gRPC/Firestore netty-tcnative
 #   Build with: docker build -t kaamsetu .
 # ------------------------------------------------------------------------------
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:21-jre-jammy AS runtime
 WORKDIR /app
 
 ENV PORT=8080 \
     JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom"
 
-RUN addgroup -S kaamsetu && adduser -S kaamsetu -G kaamsetu
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+  && rm -rf /var/lib/apt/lists/* \
+  && groupadd -r kaamsetu && useradd -r -g kaamsetu kaamsetu
 
 COPY --from=backend-build --chown=kaamsetu:kaamsetu /build/target/kaamsetu-backend-*.jar /app/app.jar
 
@@ -95,6 +98,6 @@ USER kaamsetu
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
-  CMD wget -qO- "http://127.0.0.1:${PORT}/api/health" >/dev/null || exit 1
+  CMD curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null || exit 1
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
