@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+@theme {
+  /* Semantic Status Colors */
+  --color-success: #166534;
+  --color-on-success: #ffffff;
+  --color-success-container: #dcfce7;
+  --color-on-success-container: #14532d;
+
+  --color-warning: #92400e;
+  --color-on-warning: #ffffff;
+  --color-warning-container: #fef3c7;
+  --color-on-warning-container: #78350f;
+
+  /* KaamSetu Light Tokens (from Stitch design system) */
+  --color-primary: #003a3e;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #0f5257;
+  --color-on-primary-container: #89c4c9;
+
+  --color-secondary: #904d00;
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #fe932c;
+  --color-on-secondary-container: #663500;
+
+  --color-tertiary: #50290c;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #6b3f20;
+  --color-on-tertiary-container: #eaac85;
+
+  --color-error: #ba1a1a;
+  --color-on-error: #ffffff;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+
+  --color-background: #f7fafa;
+  --color-on-background: #181c1d;
+  --color-surface: #f7fafa;
+  --color-surface-dim: #d7dbdb;
+  --color-surface-bright: #f7fafa;
+  --color-surface-lowest: #ffffff;
+  --color-surface-low: #f1f4f4;
+  --color-surface-container: #ebeeee;
+  --color-surface-high: #e6e9e9;
+  --color-surface-highest: #e0e3e3;
+  --color-on-surface: #181c1d;
+  --color-surface-variant: #dbe4e5;
+  --color-on-surface-variant: #404849;
+  --color-outline: #707979;
+  --color-outline-variant: #bfc8c9;
+
+  /* Typography */
+  --font-headline: "Noto Serif", Georgia, serif;
+  --font-body: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-title: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-label: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "Red Hat Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Border Radius */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  /* Spacing Shortcuts */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
+  }
+
+  h1, h2 {
+    text-wrap: balance;
+  }
+}
+
+/* Smooth reduced-motion respecting utility */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Subtle custom focus ring matching primary deep teal */
+.ks-focus:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@keyframes voicePulse {
+  0%, 100% { transform: scale(1); opacity: 0.45; }
+  50% { transform: scale(1.18); opacity: 0.12; }
+}
+
+.voice-ring-active {
+  animation: voicePulse 1.6s ease-in-out infinite;
+}
+
+/* Print styles for Readiness Report */
+@media print {
+  header, .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

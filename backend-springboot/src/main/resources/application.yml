@@ -1,0 +1,30 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: kaamsetu-backend
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 12MB
+  session:
+    timeout: 30m
+
+kaamsetu:
+  gemini:
+    api-key: ${GEMINI_API_KEY:}
+    base-url: https://generativelanguage.googleapis.com
+    text-model: gemini-helium
+    tts-model: gemini-3.8-flash-lite-tts
+    transcribe-model: gemini-3.5-transcribe
+    live-model: gemini-4-live
+  voice:
+    token-secret: ${VOICE_SESSION_SECRET:}
+    token-ttl-seconds: 300
+  gcp:
+    project-id: ${GCP_PROJECT_ID:}
+    firestore-database-id: ${FIRESTORE_DATABASE_ID:(default)}
+    gcs-bucket: ${GCS_BUCKET_NAME:}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}

@@ -1,0 +1,42 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: kaamsetu
+  labels:
+    cloud.googleapis.com/location: asia-south1
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "10"
+        run.googleapis.com/sessionAffinity: "true"
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+        - image: asia-south1-docker.pkg.dev/YOUR_GCP_PROJECT_ID/kaamsetu-images/kaamsetu:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          env:
+            - name: GCP_PROJECT_ID
+              value: YOUR_GCP_PROJECT_ID
+            - name: FIRESTORE_DATABASE_ID
+              value: ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00
+            - name: GCS_BUCKET_NAME
+              value: YOUR_TRANSIENT_GCS_BUCKET
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kaamsetu-gemini-api-key
+                  key: latest
+            - name: VOICE_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: kaamsetu-voice-session-secret
+                  key: latest

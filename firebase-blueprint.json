@@ -1,0 +1,93 @@
+{
+  "entities": {
+    "PreparationSession": {
+      "title": "PreparationSession",
+      "description": "Non-sensitive scheme paperwork preparation progress synced for an authenticated citizen (never contains Aadhaar, bank numbers, OTPs, or raw files).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this preparation session.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schemeId": {
+          "type": "string",
+          "description": "Backend scheme catalog identifier.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "schemeName": {
+          "type": "string",
+          "description": "Display name of the scheme.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "language": {
+          "type": "string",
+          "description": "Selected Indian language code.",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[a-z]{2,4}$"
+        },
+        "answers": {
+          "type": "object",
+          "description": "Guided Q&A selected option indices keyed by question ID."
+        },
+        "docConfirmed": {
+          "type": "boolean",
+          "description": "Whether the citizen reviewed and confirmed non-sensitive extracted fields."
+        },
+        "docSummary": {
+          "type": "string",
+          "description": "Optional redacted one-line non-sensitive summary of the scanned document.",
+          "maxLength": 400
+        },
+        "readyCount": {
+          "type": "integer",
+          "description": "Count of checklist items marked ready."
+        },
+        "totalCount": {
+          "type": "integer",
+          "description": "Total checklist items for the scheme."
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status of the preparation checklist.",
+          "enum": ["in_progress", "ready_to_submit"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when session was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when session was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "schemeId",
+        "schemeName",
+        "language",
+        "answers",
+        "docConfirmed",
+        "readyCount",
+        "totalCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/PreparationSession" },
+      "description": "Private per-user scheme preparation sessions. Optional cloud sync; falls back to in-memory session-only state when signed out."
+    }
+  }
+}

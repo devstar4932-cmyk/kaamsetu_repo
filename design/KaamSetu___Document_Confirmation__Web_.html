@@ -1,0 +1,426 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KaamSetu — Document Confirmation (Web)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="99f0f4eb9c7667dd===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#003A3E',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5257',
+        'light-on-primary-container': '#89C4C9',
+        'light-secondary': '#904D00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FE932C',
+        'light-on-secondary-container': '#663500',
+        'light-tertiary': '#50290C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6B3F20',
+        'light-on-tertiary-container': '#EAAC85',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F7FAFA',
+        'light-on-background': '#181C1D',
+        'light-surface': '#F7FAFA',
+        'light-surface-dim': '#D7DBDB',
+        'light-surface-bright': '#F7FAFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F4F4',
+        'light-surface-container': '#EBEEEE',
+        'light-surface-container-high': '#E6E9E9',
+        'light-surface-container-highest': '#E0E3E3',
+        'light-on-surface': '#181C1D',
+        'light-surface-variant': '#DBE4E5',
+        'light-on-surface-variant': '#404849',
+        'light-outline': '#707979',
+        'light-outline-variant': '#BFC8C9',
+        'light-inverse-surface': '#2D3131',
+        'light-inverse-on-surface': '#EEF1F1',
+        'light-inverse-primary': '#96D0D6',
+        'dark-primary': '#96D0D6',
+        'dark-on-primary': '#00363A',
+        'dark-primary-container': '#0F5257',
+        'dark-on-primary-container': '#89C4C9',
+        'dark-secondary': '#FFB77D',
+        'dark-on-secondary': '#4D2600',
+        'dark-secondary-container': '#D97707',
+        'dark-on-secondary-container': '#3C1C00',
+        'dark-tertiary': '#F8B991',
+        'dark-on-tertiary': '#4D2609',
+        'dark-tertiary-container': '#6B3F20',
+        'dark-on-tertiary-container': '#EAAC85',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#101414',
+        'dark-on-background': '#E0E3E3',
+        'dark-surface': '#101414',
+        'dark-surface-dim': '#101414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#181C1D',
+        'dark-surface-container': '#1C2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#313536',
+        'dark-on-surface': '#E0E3E3',
+        'dark-surface-variant': '#404849',
+        'dark-on-surface-variant': '#BFC8C9',
+        'dark-outline': '#899293',
+        'dark-outline-variant': '#404849',
+        'dark-inverse-surface': '#E0E3E3',
+        'dark-inverse-on-surface': '#2D3131',
+        'dark-inverse-primary': '#2B676C',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Noto Serif"', 'sans-serif'],
+        'headline': ['"Noto Serif"', 'sans-serif'],
+        'title': ['"Public Sans"', 'sans-serif'],
+        'body': ['"Public Sans"', 'sans-serif'],
+        'label': ['"Public Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'card-enter': '220ms',
+        'card-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'card-enter': '0ms',
+        'card-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'card-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'card-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col bg-light-surface">
+
+    <!-- Top App Header -->
+    <header class="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
+      <div class="max-w-6xl mx-auto px-gutter-lg py-3 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Back to workspace" class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low transition-colors duration-state-change shrink-0">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">arrow_back</span>
+          </button>
+          <div class="flex flex-col">
+            <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface leading-tight" id="i18n-header-title">Document Extraction Confirmation</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">PM-KISAN • Central Govt • Transient OCR review</span>
+          </div>
+        </div>
+
+        <!-- 4-Step Progress Rail (Desktop Inline) -->
+        <nav aria-label="Preparation progress" class="hidden md:flex items-center gap-gutter-md">
+          <div class="flex items-center gap-gutter-xs">
+            <span class="w-6 h-6 rounded-full bg-success-container text-on-success-container flex items-center justify-center">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">check</span>
+            </span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Understand</span>
+          </div>
+          <span class="w-6 h-px bg-light-outline-variant" aria-hidden="true"></span>
+          <div class="flex items-center gap-gutter-xs">
+            <span class="w-6 h-6 rounded-full bg-success-container text-on-success-container flex items-center justify-center">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">check</span>
+            </span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Share details</span>
+          </div>
+          <span class="w-6 h-px bg-light-outline-variant" aria-hidden="true"></span>
+          <div class="flex items-center gap-gutter-xs" aria-current="step">
+            <span class="w-6 h-6 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm flex items-center justify-center tabular-nums">3</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Review</span>
+          </div>
+          <span class="w-6 h-px bg-light-outline-variant" aria-hidden="true"></span>
+          <div class="flex items-center gap-gutter-xs">
+            <span class="w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm flex items-center justify-center tabular-nums">4</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Get checklist</span>
+          </div>
+        </nav>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <!-- Persistent All-India Language Selector -->
+          <div class="inline-flex items-center gap-1.5 bg-light-surface-container-low border border-light-outline-variant rounded-full pl-3 pr-1.5 py-0.5">
+            <span class="material-symbols-outlined text-body-lg text-light-primary shrink-0" aria-hidden="true">translate</span>
+            <select id="language-select" aria-label="Select Indian language" class="bg-transparent border-0 py-1 pl-0.5 pr-6 font-label text-label-sm text-light-on-surface focus:ring-0 cursor-pointer">
+              <option value="en" selected>English</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="mr">मराठी (Marathi)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="te">తెలుగు (Telugu)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="gu">ગુજરાતી (Gujarati)</option>
+              <option value="kn">ಕನ್ನಡ (Kannada)</option>
+              <option value="ml">മലയാളം (Malayalam)</option>
+              <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+              <option value="or">ଓଡ଼ିଆ (Odia)</option>
+              <option value="as">অসমীয়া (Assamese)</option>
+              <option value="ur">اردو (Urdu)</option>
+              <option value="ne">नेपाली (Nepali)</option>
+              <option value="sa">संस्कृतम् (Sanskrit)</option>
+              <option value="mai">मैथिली (Maithili)</option>
+              <option value="kok">कोंकणी (Konkani)</option>
+              <option value="doi">डोगरी (Dogri)</option>
+              <option value="mni">মৈতৈলোন্ (Manipuri)</option>
+              <option value="brx">बड़ो (Bodo)</option>
+              <option value="sat">ᱥᱟᱱᱛᱟᱲᱤ (Santali)</option>
+              <option value="ks">कॉशुर (Kashmiri)</option>
+            </select>
+          </div>
+
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded-md bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container-low transition-colors shrink-0">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">restart_alt</span>
+            <span data-design-text-token="label-md">New check</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Independent Assistant Notice Bar -->
+    <div class="bg-light-surface-container-low border-b border-light-outline-variant">
+      <div class="max-w-6xl mx-auto px-gutter-lg py-2 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-light-primary text-title-md shrink-0" aria-hidden="true">verified_user</span>
+          <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">
+            Transient session only — uploaded documents are discarded after your readiness check and never stored.
+          </p>
+        </div>
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0">Zero-storage mode</span>
+      </div>
+    </div>
+
+    <!-- Main Two-Column Review Layout -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-gutter-lg py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- Left Column: Source Document & OCR Excerpt (5 cols) -->
+      <aside class="lg:col-span-5 flex flex-col gap-gutter-md">
+        <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex items-start gap-gutter-sm min-w-0">
+              <div class="w-11 h-11 rounded-md bg-light-primary/10 text-light-primary flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">picture_as_pdf</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface truncate">7_12_extract_sample.pdf</h2>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">2 pages • 420 KB • Uploaded just now</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">PAGE 1 EXCERPT</span>
+              <span class="px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-label text-label-sm">4 fields matched</span>
+            </div>
+            <p data-design-text-token="body-md" class="text-body-md text-light-on-surface leading-relaxed text-pretty">
+              Village Form VII-XII (Satbara Extract)<br>
+              District: Pune • Taluka: Shirur • Village: Shirur<br>
+              Survey / Gat No.: 48/2 • Khata No.: 214 (Joint)<br>
+              Occupant Name: Ramesh Tukaram Patil<br>
+              Total Cultivable Area: 1.42 Hectares
+            </p>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant">
+            <button type="button" class="flex-1 inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded-md bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container-low transition-colors">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">upload_file</span>
+              <span>Replace file</span>
+            </button>
+            <button type="button" class="inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded-md bg-light-surface-container-lowest text-light-error border border-light-outline-variant font-label text-label-md hover:bg-light-error-container/30 transition-colors">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">delete_outline</span>
+              <span>Discard</span>
+            </button>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Column: Editable Confirmation Form (7 cols) -->
+      <section class="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-lg">
+        <div class="flex flex-wrap items-start justify-between gap-gutter-sm pb-gutter-md border-b border-light-outline-variant">
+          <div class="flex flex-col gap-1">
+            <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface" id="i18n-form-heading">Check details read from your paper</h1>
+            <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant text-pretty">
+              Fix any detail below if something looks wrong before we build your readiness report.
+            </p>
+          </div>
+          <div class="flex items-center gap-gutter-xs shrink-0">
+            <button type="button" class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-light-primary/10 text-light-primary font-label text-label-sm hover:bg-light-primary/15">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">volume_up</span>
+              <span>Listen</span>
+            </button>
+            <span class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">1 check</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+          <!-- Field 1 -->
+          <div class="flex flex-col gap-gutter-xs md:col-span-2">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <label for="desktop-name" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Landholder / Applicant name</label>
+              <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm shrink-0">Very sure • Page 1</span>
+            </div>
+            <input id="desktop-name" type="text" value="Ramesh Tukaram Patil" class="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+          </div>
+
+          <!-- Field 2 -->
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <label for="desktop-area" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Cultivable area (Ha)</label>
+              <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm shrink-0">Very sure</span>
+            </div>
+            <input id="desktop-area" type="text" value="1.42" class="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+          </div>
+
+          <!-- Field 3 -->
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <label for="desktop-location" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">District &amp; State</label>
+              <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm shrink-0">Very sure</span>
+            </div>
+            <input id="desktop-location" type="text" value="Pune, Maharashtra" class="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+          </div>
+
+          <!-- Field 4 (Needs Check) -->
+          <div class="flex flex-col gap-gutter-xs md:col-span-2 bg-warning-container/25 border border-warning rounded-xl p-gutter-md">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <label for="desktop-ownership" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Ownership / Khata type</label>
+              <span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm shrink-0">Confidence 0.68 • Needs check</span>
+            </div>
+            <input id="desktop-ownership" type="text" value="Joint Khata (#214)" class="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+            <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">
+              Confirm whether this extract is an individual or joint family holding before running the scheme readiness check.
+            </p>
+          </div>
+        </div>
+
+        <!-- Confirmation Checkbox -->
+        <label class="bg-light-surface-container-low border border-light-outline-variant rounded-xl p-gutter-md flex items-start gap-gutter-sm cursor-pointer">
+          <input id="desktop-confirm-check" type="checkbox" checked class="mt-0.5 rounded border-light-outline-variant text-light-primary focus:ring-light-primary">
+          <span data-design-text-token="body-md" class="text-body-md text-light-on-surface text-pretty">
+            I confirm these extracted details match my document and understand KaamSetu provides preparation guidance only.
+          </span>
+        </label>
+
+        <!-- Action Footer -->
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-sm border-t border-light-outline-variant">
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-3 rounded-md bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-lg hover:bg-light-surface-container-low transition-colors">
+            <span>Back to workspace</span>
+          </button>
+          <button id="confirm-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors">
+            <span>Confirm &amp; generate report</span>
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+          </button>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const langSelect = document.getElementById('language-select');
+      const headerTitle = document.getElementById('i18n-header-title');
+      const formHeading = document.getElementById('i18n-form-heading');
+      const confirmBtn = document.getElementById('confirm-btn');
+
+      const copy = {
+        en: {
+          headerTitle: 'Document Extraction Confirmation',
+          formHeading: 'Review & confirm extracted fields',
+          confirmBtn: 'Confirm & generate report'
+        },
+        hi: {
+          headerTitle: 'दस्तावेज़ विवरण की पुष्टि',
+          formHeading: 'निकाले गए विवरण की समीक्षा और पुष्टि करें',
+          confirmBtn: 'पुष्टि करें और रिपोर्ट बनाएं'
+        },
+        mr: {
+          headerTitle: 'कागदपत्र तपशील पुष्टी',
+          formHeading: 'काढलेला तपशील तपासा आणि पुष्टी करा',
+          confirmBtn: 'पुष्टी करा आणि अहवाल तयार करा'
+        }
+      };
+
+      if (langSelect) {
+        langSelect.addEventListener('change', function (e) {
+          const t = copy[e.target.value] || copy.en;
+          if (headerTitle) headerTitle.textContent = t.headerTitle;
+          if (formHeading) formHeading.textContent = t.formHeading;
+          if (confirmBtn) confirmBtn.querySelector('span').textContent = t.confirmBtn;
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

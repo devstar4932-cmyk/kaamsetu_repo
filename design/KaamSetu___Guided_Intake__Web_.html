@@ -1,0 +1,507 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KaamSetu — Guided Intake (Web)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="99f0f4eb9c7667dd===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#003A3E',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5257',
+        'light-on-primary-container': '#89C4C9',
+        'light-secondary': '#904D00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FE932C',
+        'light-on-secondary-container': '#663500',
+        'light-tertiary': '#50290C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6B3F20',
+        'light-on-tertiary-container': '#EAAC85',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F7FAFA',
+        'light-on-background': '#181C1D',
+        'light-surface': '#F7FAFA',
+        'light-surface-dim': '#D7DBDB',
+        'light-surface-bright': '#F7FAFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F4F4',
+        'light-surface-container': '#EBEEEE',
+        'light-surface-container-high': '#E6E9E9',
+        'light-surface-container-highest': '#E0E3E3',
+        'light-on-surface': '#181C1D',
+        'light-surface-variant': '#DBE4E5',
+        'light-on-surface-variant': '#404849',
+        'light-outline': '#707979',
+        'light-outline-variant': '#BFC8C9',
+        'light-inverse-surface': '#2D3131',
+        'light-inverse-on-surface': '#EEF1F1',
+        'light-inverse-primary': '#96D0D6',
+        'dark-primary': '#96D0D6',
+        'dark-on-primary': '#00363A',
+        'dark-primary-container': '#0F5257',
+        'dark-on-primary-container': '#89C4C9',
+        'dark-secondary': '#FFB77D',
+        'dark-on-secondary': '#4D2600',
+        'dark-secondary-container': '#D97707',
+        'dark-on-secondary-container': '#3C1C00',
+        'dark-tertiary': '#F8B991',
+        'dark-on-tertiary': '#4D2609',
+        'dark-tertiary-container': '#6B3F20',
+        'dark-on-tertiary-container': '#EAAC85',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#101414',
+        'dark-on-background': '#E0E3E3',
+        'dark-surface': '#101414',
+        'dark-surface-dim': '#101414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#181C1D',
+        'dark-surface-container': '#1C2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#313536',
+        'dark-on-surface': '#E0E3E3',
+        'dark-surface-variant': '#404849',
+        'dark-on-surface-variant': '#BFC8C9',
+        'dark-outline': '#899293',
+        'dark-outline-variant': '#404849',
+        'dark-inverse-surface': '#E0E3E3',
+        'dark-inverse-on-surface': '#2D3131',
+        'dark-inverse-primary': '#2B676C',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Noto Serif"', 'sans-serif'],
+        'headline': ['"Noto Serif"', 'sans-serif'],
+        'title': ['"Public Sans"', 'sans-serif'],
+        'body': ['"Public Sans"', 'sans-serif'],
+        'label': ['"Public Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'card-enter': '220ms',
+        'card-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'card-enter': '0ms',
+        'card-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'card-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'card-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col bg-light-surface">
+
+    <!-- Top App Header -->
+    <header class="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
+      <div class="max-w-6xl mx-auto px-gutter-lg py-3 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Back to workspace" class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low transition-colors shrink-0">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">arrow_back</span>
+          </button>
+          <div class="flex flex-col">
+            <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface leading-tight">Guided Clarification Flow</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Central &amp; State Schemes • Step-by-step intake</span>
+          </div>
+        </div>
+
+        <!-- 4-Step Progress Rail (Desktop Inline) -->
+        <nav aria-label="Preparation progress" class="hidden md:flex items-center gap-gutter-md">
+          <div class="flex items-center gap-gutter-xs">
+            <span class="w-6 h-6 rounded-full bg-success-container text-on-success-container flex items-center justify-center">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">check</span>
+            </span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Understand</span>
+          </div>
+          <span class="w-6 h-px bg-light-outline-variant" aria-hidden="true"></span>
+          <div class="flex items-center gap-gutter-xs" aria-current="step">
+            <span class="w-6 h-6 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm flex items-center justify-center tabular-nums">2</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Share details</span>
+          </div>
+          <span class="w-6 h-px bg-light-outline-variant" aria-hidden="true"></span>
+          <div class="flex items-center gap-gutter-xs">
+            <span class="w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm flex items-center justify-center tabular-nums">3</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Review</span>
+          </div>
+          <span class="w-6 h-px bg-light-outline-variant" aria-hidden="true"></span>
+          <div class="flex items-center gap-gutter-xs">
+            <span class="w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm flex items-center justify-center tabular-nums">4</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Get checklist</span>
+          </div>
+        </nav>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <!-- Persistent All-India Language Selector -->
+          <div class="inline-flex items-center gap-1.5 bg-light-surface-container-low border border-light-outline-variant rounded-full pl-3 pr-1.5 py-0.5">
+            <span class="material-symbols-outlined text-body-lg text-light-primary shrink-0" aria-hidden="true">translate</span>
+            <select id="language-select" aria-label="Select Indian language" class="bg-transparent border-0 py-1 pl-0.5 pr-6 font-label text-label-sm text-light-on-surface focus:ring-0 cursor-pointer">
+              <option value="en" selected>English</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="mr">मराठी (Marathi)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="te">తెలుగు (Telugu)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="gu">ગુજરાતી (Gujarati)</option>
+              <option value="kn">ಕನ್ನಡ (Kannada)</option>
+              <option value="ml">മലയാളം (Malayalam)</option>
+              <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+              <option value="or">ଓଡ଼ିଆ (Odia)</option>
+              <option value="as">অসমীয়া (Assamese)</option>
+              <option value="ur">اردو (Urdu)</option>
+              <option value="ne">नेपाली (Nepali)</option>
+              <option value="sa">संस्कृतम् (Sanskrit)</option>
+              <option value="mai">मैथिली (Maithili)</option>
+              <option value="kok">कोंकणी (Konkani)</option>
+              <option value="doi">डोगरी (Dogri)</option>
+              <option value="mni">মৈতৈলোন্ (Manipuri)</option>
+              <option value="brx">बड़ो (Bodo)</option>
+              <option value="sat">ᱥᱟᱱᱛᱟᱲᱤ (Santali)</option>
+              <option value="ks">कॉशुर (Kashmiri)</option>
+            </select>
+          </div>
+
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded-md bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container-low transition-colors shrink-0">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">restart_alt</span>
+            <span data-design-text-token="label-md">New check</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Independent Assistant Notice Bar -->
+    <div class="bg-light-surface-container-low border-b border-light-outline-variant">
+      <div class="max-w-6xl mx-auto px-gutter-lg py-2 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-light-primary text-title-md shrink-0" aria-hidden="true">verified_user</span>
+          <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">
+            No Aadhaar, bank numbers, or OTPs required — answer only what helps prepare your checklist.
+          </p>
+        </div>
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0">Guided Q&amp;A mode</span>
+      </div>
+    </div>
+
+    <!-- Main Two-Column Guided Intake Layout -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-gutter-lg py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- Left Column: Active Question Card (7 cols) -->
+      <section class="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-lg">
+        <div class="flex flex-col gap-gutter-sm">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <span class="px-2.5 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-label text-label-sm">PM-KISAN • Central Govt</span>
+            <span id="question-counter" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">Question 2 of 4</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+            <div id="question-progress-bar" class="h-full bg-light-primary rounded-full transition-all duration-state-change" style="width: 50%"></div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs">
+          <h1 id="question-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface text-balance">
+            Which land or household proof do you currently have ready?
+          </h1>
+          <p id="question-subtitle" data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant text-pretty">
+            Choose the closest match. If you are unsure, tap &#34;Not sure yet&#34; and we will mark it for confirmation.
+          </p>
+        </div>
+
+        <!-- Tappable Option Cards -->
+        <div id="options-list" role="radiogroup" aria-labelledby="question-title" class="flex flex-col gap-gutter-sm">
+          <button type="button" data-option="0" class="option-card w-full text-left p-gutter-md rounded-xl border border-light-primary bg-light-primary/10 flex items-start justify-between gap-gutter-sm transition-colors">
+            <div class="flex flex-col gap-0.5">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">I have a 7/12 or land record (Satbara / Khatauni)</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Shows cultivable land area and holder name</span>
+            </div>
+            <span class="material-symbols-outlined text-light-primary text-title-lg shrink-0 mt-0.5" aria-hidden="true">radio_button_checked</span>
+          </button>
+
+          <button type="button" data-option="1" class="option-card w-full text-left p-gutter-md rounded-xl border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low flex items-start justify-between gap-gutter-sm transition-colors">
+            <div class="flex flex-col gap-0.5">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">I only have a ration card or residence proof</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">No land extract on hand right now</span>
+            </div>
+            <span class="material-symbols-outlined text-light-on-surface-variant text-title-lg shrink-0 mt-0.5" aria-hidden="true">radio_button_unchecked</span>
+          </button>
+
+          <button type="button" data-option="2" class="option-card w-full text-left p-gutter-md rounded-xl border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low flex items-start justify-between gap-gutter-sm transition-colors">
+            <div class="flex flex-col gap-0.5">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Joint family land — my name is not separate</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Shared Khata or undivided family holding</span>
+            </div>
+            <span class="material-symbols-outlined text-light-on-surface-variant text-title-lg shrink-0 mt-0.5" aria-hidden="true">radio_button_unchecked</span>
+          </button>
+
+          <button type="button" data-option="3" class="option-card w-full text-left p-gutter-md rounded-xl border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low flex items-start justify-between gap-gutter-sm transition-colors">
+            <div class="flex flex-col gap-0.5">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Not sure yet</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Add to my checklist to verify later</span>
+            </div>
+            <span class="material-symbols-outlined text-light-on-surface-variant text-title-lg shrink-0 mt-0.5" aria-hidden="true">radio_button_unchecked</span>
+          </button>
+        </div>
+
+        <!-- Why We Ask Helper Box -->
+        <div class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-sm flex items-start gap-gutter-sm">
+          <span class="material-symbols-outlined text-light-primary text-title-md shrink-0 mt-0.5" aria-hidden="true">help_outline</span>
+          <p id="why-we-ask" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant text-pretty">
+            Why we ask: Central and State agriculture schemes verify cultivable landholding records before portal submission.
+          </p>
+        </div>
+
+        <!-- Card Action Footer -->
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-sm border-t border-light-outline-variant">
+          <button id="prev-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="px-gutter-lg py-2.5 rounded-md bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container-low transition-colors">
+            Previous
+          </button>
+          <div class="flex items-center gap-gutter-sm">
+            <button id="skip-btn" type="button" class="px-3 py-2.5 rounded-md text-light-on-surface-variant font-label text-label-md hover:bg-light-surface-container-low transition-colors">
+              Skip
+            </button>
+            <button id="next-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="px-gutter-lg py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors">
+              Next question
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Live Preparation Snapshot (5 cols) -->
+      <aside class="lg:col-span-5 flex flex-col gap-gutter-md">
+        <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <h2 data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">Live preparation snapshot</h2>
+            <span class="px-2.5 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-label text-label-sm">In progress</span>
+          </div>
+
+          <ul id="snapshot-list" class="flex flex-col gap-gutter-sm">
+            <li class="flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant">
+              <div class="flex flex-col">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">1. State / Jurisdiction</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Maharashtra</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm shrink-0">Answered</span>
+            </li>
+            <li class="flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md bg-light-primary/10 border border-light-primary">
+              <div class="flex flex-col">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">2. Land / Household proof</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">7/12 or land record</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-label text-label-sm shrink-0">Current</span>
+            </li>
+            <li class="flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant">
+              <div class="flex flex-col">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">3. Bank DBT seeding</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Pending answer</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm shrink-0">Next</span>
+            </li>
+            <li class="flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md bg-light-surface-container-lowest border border-light-outline-variant">
+              <div class="flex flex-col">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">4. Exclusion criteria</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Pending answer</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm shrink-0">Upcoming</span>
+            </li>
+          </ul>
+
+          <div class="pt-gutter-sm border-t border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Have a document instead?</span>
+            <button type="button" class="px-3 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-primary font-label text-label-sm hover:bg-light-surface-container shrink-0">
+              Upload PDF / photo
+            </button>
+          </div>
+        </section>
+      </aside>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const questions = [
+        {
+          title: 'Which State or Union Territory are you applying from?',
+          subtitle: 'State rules and document formats (such as 7/12, Khatauni, or Pahani) vary across India.',
+          why: 'Why we ask: Helps match your local State revenue document names and State Government schemes.',
+          options: [
+            ['Maharashtra', 'Uses 7/12 (Satbara) and Mahabhulekh records'],
+            ['Uttar Pradesh', 'Uses Khatauni / Bhulekh UP records'],
+            ['Karnataka', 'Uses RTC (Pahani) and Bhoomi records'],
+            ['Other State / Union Territory', 'Show general Central & State checklist']
+          ]
+        },
+        {
+          title: 'Which land or household proof do you currently have ready?',
+          subtitle: 'Choose the closest match. If you are unsure, tap "Not sure yet" and we will mark it for confirmation.',
+          why: 'Why we ask: Central and State agriculture schemes verify cultivable landholding records before portal submission.',
+          options: [
+            ['I have a 7/12 or land record (Satbara / Khatauni)', 'Shows cultivable land area and holder name'],
+            ['I only have a ration card or residence proof', 'No land extract on hand right now'],
+            ['Joint family land — my name is not separate', 'Shared Khata or undivided family holding'],
+            ['Not sure yet', 'Add to my checklist to verify later']
+          ]
+        },
+        {
+          title: 'Is your bank account Aadhaar-seeded for Direct Benefit Transfer (DBT)?',
+          subtitle: 'We never ask for your bank account or Aadhaar number — only whether seeding is active.',
+          why: 'Why we ask: Most Central and State welfare transfers require NPCI/DBT seeding to succeed.',
+          options: [
+            ['Yes, Aadhaar-seeded DBT is active', 'Confirmed with bank branch or NPCI mapper'],
+            ['Not sure — need to check with my bank', 'We will add a bank verification reminder'],
+            ['No bank account / not linked yet', 'Marked as Missing on your checklist']
+          ]
+        },
+        {
+          title: 'Do any household exclusion criteria apply?',
+          subtitle: 'For example, income-tax payer or institutional landholder status in the family.',
+          why: 'Why we ask: Helps flag items to double-check against official scheme FAQs before visiting a CSC.',
+          options: [
+            ['None apply to our household', 'Ready for official self-declaration'],
+            ['Unsure — want to verify official FAQ rules', 'Added as Needs confirmation'],
+            ['Skip this question', 'Leave marked as Not checked']
+          ]
+        }
+      ];
+
+      let currentIndex = 1;
+      const selected = [0, 0, 1, 1];
+
+      const counterEl = document.getElementById('question-counter');
+      const progressEl = document.getElementById('question-progress-bar');
+      const titleEl = document.getElementById('question-title');
+      const subEl = document.getElementById('question-subtitle');
+      const whyEl = document.getElementById('why-we-ask');
+      const listEl = document.getElementById('options-list');
+      const prevBtn = document.getElementById('prev-btn');
+      const nextBtn = document.getElementById('next-btn');
+      const skipBtn = document.getElementById('skip-btn');
+
+      function render() {
+        const q = questions[currentIndex];
+        counterEl.textContent = 'Question ' + (currentIndex + 1) + ' of ' + questions.length;
+        progressEl.style.width = ((currentIndex + 1) / questions.length * 100) + '%';
+        titleEl.textContent = q.title;
+        subEl.textContent = q.subtitle;
+        whyEl.textContent = q.why;
+        nextBtn.textContent = currentIndex === questions.length - 1 ? 'Generate checklist' : 'Next question';
+        prevBtn.disabled = currentIndex === 0;
+        prevBtn.classList.toggle('opacity-50', currentIndex === 0);
+
+        listEl.innerHTML = q.options.map(function (opt, idx) {
+          const isSel = selected[currentIndex] === idx;
+          const borderCls = isSel ? 'border-light-primary bg-light-primary/10' : 'border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low';
+          const iconName = isSel ? 'radio_button_checked' : 'radio_button_unchecked';
+          const iconCls = isSel ? 'text-light-primary' : 'text-light-on-surface-variant';
+          return '<button type="button" data-option="' + idx + '" class="option-card w-full text-left p-gutter-md rounded-xl border ' + borderCls + ' flex items-start justify-between gap-gutter-sm transition-colors">' +
+            '<div class="flex flex-col gap-0.5">' +
+              '<span class="font-title text-title-md text-light-on-surface">' + opt[0] + '</span>' +
+              '<span class="font-label text-label-sm text-light-on-surface-variant">' + opt[1] + '</span>' +
+            '</div>' +
+            '<span class="material-symbols-outlined ' + iconCls + ' text-title-lg shrink-0 mt-0.5" aria-hidden="true">' + iconName + '</span>' +
+          '</button>';
+        }).join('');
+      }
+
+      listEl.addEventListener('click', function (e) {
+        const btn = e.target.closest('.option-card');
+        if (!btn) return;
+        selected[currentIndex] = Number(btn.getAttribute('data-option'));
+        render();
+      });
+
+      prevBtn.addEventListener('click', function () {
+        if (currentIndex > 0) {
+          currentIndex--;
+          render();
+        }
+      });
+
+      function advance() {
+        if (currentIndex < questions.length - 1) {
+          currentIndex++;
+          render();
+        }
+      }
+
+      nextBtn.addEventListener('click', advance);
+      skipBtn.addEventListener('click', advance);
+    })();
+  </script>
+
+
+</body></html>

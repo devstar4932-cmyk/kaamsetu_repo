@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "KaamSetu",
+    "slug": "kaamsetu-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Capture a photo of your scheme document for transient preparation review.",
+        "NSPhotoLibraryUsageDescription": "Select a document photo for transient preparation review."
+      }
+    },
+    "android": {
+      "package": "in.kaamsetu.app",
+      "permissions": ["CAMERA", "RECORD_AUDIO"]
+    }
+  }
+}

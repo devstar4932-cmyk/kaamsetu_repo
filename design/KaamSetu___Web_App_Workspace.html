@@ -1,0 +1,611 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KaamSetu — Web App Workspace</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="99f0f4eb9c7667dd===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#003A3E',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5257',
+        'light-on-primary-container': '#89C4C9',
+        'light-secondary': '#904D00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FE932C',
+        'light-on-secondary-container': '#663500',
+        'light-tertiary': '#50290C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6B3F20',
+        'light-on-tertiary-container': '#EAAC85',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F7FAFA',
+        'light-on-background': '#181C1D',
+        'light-surface': '#F7FAFA',
+        'light-surface-dim': '#D7DBDB',
+        'light-surface-bright': '#F7FAFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F4F4',
+        'light-surface-container': '#EBEEEE',
+        'light-surface-container-high': '#E6E9E9',
+        'light-surface-container-highest': '#E0E3E3',
+        'light-on-surface': '#181C1D',
+        'light-surface-variant': '#DBE4E5',
+        'light-on-surface-variant': '#404849',
+        'light-outline': '#707979',
+        'light-outline-variant': '#BFC8C9',
+        'light-inverse-surface': '#2D3131',
+        'light-inverse-on-surface': '#EEF1F1',
+        'light-inverse-primary': '#96D0D6',
+        'dark-primary': '#96D0D6',
+        'dark-on-primary': '#00363A',
+        'dark-primary-container': '#0F5257',
+        'dark-on-primary-container': '#89C4C9',
+        'dark-secondary': '#FFB77D',
+        'dark-on-secondary': '#4D2600',
+        'dark-secondary-container': '#D97707',
+        'dark-on-secondary-container': '#3C1C00',
+        'dark-tertiary': '#F8B991',
+        'dark-on-tertiary': '#4D2609',
+        'dark-tertiary-container': '#6B3F20',
+        'dark-on-tertiary-container': '#EAAC85',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#101414',
+        'dark-on-background': '#E0E3E3',
+        'dark-surface': '#101414',
+        'dark-surface-dim': '#101414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#181C1D',
+        'dark-surface-container': '#1C2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#313536',
+        'dark-on-surface': '#E0E3E3',
+        'dark-surface-variant': '#404849',
+        'dark-on-surface-variant': '#BFC8C9',
+        'dark-outline': '#899293',
+        'dark-outline-variant': '#404849',
+        'dark-inverse-surface': '#E0E3E3',
+        'dark-inverse-on-surface': '#2D3131',
+        'dark-inverse-primary': '#2B676C',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Noto Serif"', 'sans-serif'],
+        'headline': ['"Noto Serif"', 'sans-serif'],
+        'title': ['"Public Sans"', 'sans-serif'],
+        'body': ['"Public Sans"', 'sans-serif'],
+        'label': ['"Public Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'card-enter': '220ms',
+        'card-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'card-enter': '0ms',
+        'card-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'card-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'card-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col bg-light-surface">
+
+    <!-- Top App Header -->
+    <header class="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
+      <div class="max-w-6xl mx-auto px-gutter-lg py-3 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-10 h-10 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">description</span>
+          </div>
+          <div class="flex flex-col">
+            <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface leading-tight">KaamSetu</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" id="i18n-pilot-badge">Central &amp; State Schemes</span>
+          </div>
+        </div>
+
+        <!-- 4-Step Progress Rail (Desktop Inline) -->
+        <nav aria-label="Preparation progress" class="hidden md:flex items-center gap-gutter-md">
+          <div class="flex items-center gap-gutter-xs">
+            <span class="w-6 h-6 rounded-full bg-success-container text-on-success-container flex items-center justify-center">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">check</span>
+            </span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" id="i18n-step-1">Understand</span>
+          </div>
+          <span class="w-6 h-px bg-light-outline-variant" aria-hidden="true"></span>
+          <div class="flex items-center gap-gutter-xs">
+            <span class="w-6 h-6 rounded-full bg-success-container text-on-success-container flex items-center justify-center">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">check</span>
+            </span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" id="i18n-step-2">Share details</span>
+          </div>
+          <span class="w-6 h-px bg-light-outline-variant" aria-hidden="true"></span>
+          <div class="flex items-center gap-gutter-xs" aria-current="step">
+            <span class="w-6 h-6 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm flex items-center justify-center tabular-nums">3</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary" id="i18n-step-3">Review</span>
+          </div>
+          <span class="w-6 h-px bg-light-outline-variant" aria-hidden="true"></span>
+          <div class="flex items-center gap-gutter-xs">
+            <span class="w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm flex items-center justify-center tabular-nums">4</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant" id="i18n-step-4">Get checklist</span>
+          </div>
+        </nav>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <!-- Persistent All-India Language Selector -->
+          <div class="inline-flex items-center gap-1.5 bg-light-surface-container-low border border-light-outline-variant rounded-full pl-3 pr-1.5 py-0.5">
+            <span class="material-symbols-outlined text-body-lg text-light-primary shrink-0" aria-hidden="true">translate</span>
+            <select id="language-select" aria-label="Select Indian language" class="bg-transparent border-0 py-1 pl-0.5 pr-6 font-label text-label-sm text-light-on-surface focus:ring-0 cursor-pointer">
+              <option value="en" selected>English</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="mr">मराठी (Marathi)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="te">తెలుగు (Telugu)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="gu">ગુજરાતી (Gujarati)</option>
+              <option value="kn">ಕನ್ನಡ (Kannada)</option>
+              <option value="ml">മലയാളം (Malayalam)</option>
+              <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+              <option value="or">ଓଡ଼ିଆ (Odia)</option>
+              <option value="as">অসমীয়া (Assamese)</option>
+              <option value="ur">اردو (Urdu)</option>
+              <option value="ne">नेपाली (Nepali)</option>
+              <option value="sa">संस्कृतम् (Sanskrit)</option>
+              <option value="mai">मैथिली (Maithili)</option>
+              <option value="kok">कोंकणी (Konkani)</option>
+              <option value="doi">डोगरी (Dogri)</option>
+              <option value="mni">মৈতৈলোন্ (Manipuri)</option>
+              <option value="brx">बड़ो (Bodo)</option>
+              <option value="sat">ᱥᱟᱱᱛᱟᱲᱤ (Santali)</option>
+              <option value="ks">कॉशुर (Kashmiri)</option>
+            </select>
+          </div>
+
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded-md bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container-low transition-colors duration-state-change shrink-0">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">restart_alt</span>
+            <span data-design-text-token="label-md">New check</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Independent Assistant Notice Bar -->
+    <div class="bg-light-surface-container-low border-b border-light-outline-variant">
+      <div class="max-w-6xl mx-auto px-gutter-lg py-2 flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-light-primary text-title-md shrink-0" aria-hidden="true">verified_user</span>
+          <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant" id="i18n-disclaimer">
+            Independent AI assistant — not a government website. Helps you prepare; never asks for Aadhaar, bank numbers, or OTPs.
+          </p>
+        </div>
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0">Session-only mode</span>
+      </div>
+    </div>
+
+    <!-- Main Two-Column Desktop Workspace -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-gutter-lg py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- Left Column: Guided Thread & Document Extraction (7 cols) -->
+      <div class="lg:col-span-7 flex flex-col gap-gutter-lg">
+
+        <!-- Hero, Scheme Selector & Quick Prompts -->
+        <section class="flex flex-col gap-gutter-sm">
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface text-balance" id="i18n-hero-title">
+            Prepare for any Central or State scheme
+          </h1>
+          <p data-design-text-token="body-lg" class="text-body-lg text-light-on-surface-variant text-pretty max-w-prose" id="i18n-hero-sub">
+            Discover Central and State Government schemes across India, ask in 22+ Indian languages, or upload a document to verify your readiness.
+          </p>
+
+          <!-- Central & State Scheme Selector Bar -->
+          <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Active scheme &amp; jurisdiction</span>
+              <div role="group" aria-label="Filter by government level" class="inline-flex items-center bg-light-surface-container-low rounded-full p-0.5 border border-light-outline-variant">
+                <button type="button" data-gov="all" class="gov-btn px-3 py-0.5 rounded-full font-label text-label-sm bg-light-primary text-light-on-primary">All Schemes</button>
+                <button type="button" data-gov="central" class="gov-btn px-3 py-0.5 rounded-full font-label text-label-sm text-light-on-surface-variant">Central Govt</button>
+                <button type="button" data-gov="state" class="gov-btn px-3 py-0.5 rounded-full font-label text-label-sm text-light-on-surface-variant">State Govt</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+              <select id="state-select" aria-label="Select State or Union Territory" class="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+                <option value="all">All India (Central + States)</option>
+                <option value="mh" selected>Maharashtra (State + Central)</option>
+                <option value="up">Uttar Pradesh</option>
+                <option value="ka">Karnataka</option>
+                <option value="tn">Tamil Nadu</option>
+                <option value="gj">Gujarat</option>
+              </select>
+              <select id="scheme-select" aria-label="Select government scheme" class="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+                <option value="pm_kisan">PM-KISAN (Central • Agriculture)</option>
+                <option value="pm_jay">Ayushman Bharat PM-JAY (Central • Health)</option>
+                <option value="ladki_bahin">Majhi Ladki Bahin (Maharashtra • Welfare)</option>
+                <option value="pm_awas">PM Awas Yojana (Central • Housing)</option>
+                <option value="maha_dbt">MahaDBT Scholarship (Maharashtra • Education)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-gutter-sm pt-gutter-xs">
+            <button type="button" class="px-3.5 py-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md hover:bg-light-surface-container-low transition-colors duration-state-change">
+              <span data-design-text-token="label-md" id="i18n-chip-1">Find schemes for my situation</span>
+            </button>
+            <button type="button" class="px-3.5 py-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low transition-colors duration-state-change">
+              <span data-design-text-token="label-md" id="i18n-chip-2">What documents do I need?</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- User Message Bubble -->
+        <div class="flex justify-end">
+          <div class="max-w-[85%] bg-light-primary text-light-on-primary rounded-xl rounded-br-sm px-gutter-md py-3">
+            <p data-design-text-token="body-md" class="text-body-md text-pretty" id="i18n-user-msg">
+              I want to prepare for PM-KISAN. Here is a PDF of my 7/12 land record.
+            </p>
+          </div>
+        </div>
+
+        <!-- Assistant Scheme Overview Card -->
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-sm">
+          <header class="flex items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-light-primary text-title-lg" aria-hidden="true">menu_book</span>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface" id="i18n-overview-title">PM-KISAN pilot guidance</h2>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">rule_set: v0.1-demo</span>
+          </header>
+          <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant text-pretty" id="i18n-overview-body">
+            PM-KISAN supports eligible landholding farmer families. To prepare, keep your cultivable land record, farmer identity details, and Aadhaar-seeded bank status ready. KaamSetu checks preparation only—not official eligibility.
+          </p>
+        </article>
+
+        <!-- Document Extraction & User Confirmation Card -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-light-primary text-title-lg" aria-hidden="true">fact_check</span>
+                <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface" id="i18n-confirm-title">Confirm extracted details</h2>
+              </div>
+              <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">
+                7_12_extract_sample.pdf • 420 KB • Processed transiently (not stored)
+              </p>
+            </div>
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Remove uploaded document" class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+            </button>
+          </header>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+            <!-- Field 1 -->
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Landholder name</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">0.94</span>
+              </div>
+              <input type="text" value="Ramesh Tukaram Patil" aria-describedby="d-field-1-hint" class="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+              <span id="d-field-1-hint" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">
+                Page 1 — &#34;खातेदार: रमेश तुकाराम पाटील&#34;
+              </span>
+            </label>
+
+            <!-- Field 2 -->
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Cultivable land area</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">0.89</span>
+              </div>
+              <input type="text" value="1.42 Hectares" aria-describedby="d-field-2-hint" class="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+              <span id="d-field-2-hint" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">
+                Page 1 — &#34;एकूण क्षेत्र 1.42 हे.आर&#34;
+              </span>
+            </label>
+
+            <!-- Field 3 (Full width) -->
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="md:col-span-2 flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Aadhaar-seeded bank status</span>
+                <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">warning</span>
+                  <span data-design-text-token="label-sm">Unclear</span>
+                </span>
+              </div>
+              <input type="text" value placeholder="Not in document — leave blank or mark unknown" aria-describedby="d-field-3-hint" class="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+              <span id="d-field-3-hint" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">
+                Never enter your bank account number, Aadhaar number, or OTP.
+              </span>
+            </label>
+          </div>
+
+          <footer class="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-4 py-2.5 rounded-md bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container-low transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">upload_file</span>
+              <span data-design-text-token="label-md">Upload another PDF or photo</span>
+            </button>
+
+            <button id="btn-check-prep" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">checklist</span>
+              <span data-design-text-token="label-lg" id="i18n-cta-check">Check my preparation</span>
+            </button>
+          </footer>
+        </article>
+
+        <!-- Question Composer Card -->
+        <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-md">
+          <form class="flex items-center gap-gutter-sm" onsubmit="return false;">
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Upload PDF, JPG, or PNG document" class="inline-flex items-center justify-center w-11 h-11 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-primary hover:bg-light-surface-container shrink-0 transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">attach_file</span>
+            </button>
+            <input type="text" id="composer-input" aria-label="Ask a question in Marathi, Hindi, or English" placeholder="Ask a follow-up question in Marathi, Hindi, or English..." class="flex-1 min-w-0 px-3.5 py-2.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:bg-light-surface-container-lowest focus:border-light-primary focus:ring-2 focus:ring-light-primary/20">
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" aria-label="Send message" class="inline-flex items-center justify-center px-gutter-md h-11 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container shrink-0 transition-colors duration-state-change gap-gutter-xs">
+              <span data-design-text-token="label-lg">Send</span>
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">send</span>
+            </button>
+          </form>
+        </section>
+
+      </div>
+
+      <!-- Right Column: Live Deterministic Preparation Checklist & Sources (5 cols) -->
+      <aside class="lg:col-span-5 lg:sticky lg:top-24 flex flex-col gap-gutter-md">
+        <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <h2 data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface" id="i18n-checklist-heading">Preparation checklist</h2>
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center justify-center px-3 py-1 rounded-full bg-light-primary/10 text-light-primary font-label text-label-sm tabular-nums">
+              <span data-design-text-token="label-sm">1 / 4 Ready</span>
+            </span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <!-- Item 1: Ready -->
+            <div class="p-3.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-gutter-xs">
+              <div class="flex items-start justify-between gap-gutter-sm">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Cultivable land record (7/12)</h3>
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">check_circle</span>
+                  <span data-design-text-token="label-sm">Ready</span>
+                </span>
+              </div>
+              <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant">
+                Confirmed: 1.42 Hectares in landholder&#39;s name.
+              </p>
+            </div>
+
+            <!-- Item 2: Needs confirmation -->
+            <div class="p-3.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-gutter-xs">
+              <div class="flex items-start justify-between gap-gutter-sm">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Aadhaar-seeded bank account</h3>
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">warning</span>
+                  <span data-design-text-token="label-sm">Needs confirmation</span>
+                </span>
+              </div>
+              <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant">
+                Confirm with your bank branch or NPCI mapper whether your account is DBT-enabled.
+              </p>
+            </div>
+
+            <!-- Item 3: Missing -->
+            <div class="p-3.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-gutter-xs">
+              <div class="flex items-start justify-between gap-gutter-sm">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">e-KYC readiness check</h3>
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">error</span>
+                  <span data-design-text-token="label-sm">Missing</span>
+                </span>
+              </div>
+              <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant">
+                Keep your registered mobile number active for official portal e-KYC later.
+              </p>
+            </div>
+
+            <!-- Item 4: Not checked -->
+            <div class="p-3.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-gutter-xs">
+              <div class="flex items-start justify-between gap-gutter-sm">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Exclusion criteria check</h3>
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-surface-variant text-light-on-surface-variant font-label text-label-sm shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">help_outline</span>
+                  <span data-design-text-token="label-sm">Not checked</span>
+                </span>
+              </div>
+              <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant">
+                Requires confirmation on institutional/income-tax exclusion rules.
+              </p>
+            </div>
+          </div>
+
+          <!-- Official Source Footer -->
+          <div class="pt-gutter-sm border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+            <a href="https://pmkisan.gov.in" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-light-primary font-label text-label-md hover:underline">
+              <span data-design-text-token="label-md">Official source: pmkisan.gov.in</span>
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">open_in_new</span>
+            </a>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Verified 17 Dec 2026</span>
+          </div>
+        </section>
+      </aside>
+
+    </main>
+
+  </div>
+
+  <script>
+    (function () {
+      const translations = {
+        en: {
+          pilot: 'Central & State Schemes',
+          disclaimer: 'Independent AI assistant — not a government website. Helps you prepare; never asks for Aadhaar, bank numbers, or OTPs.',
+          step1: 'Understand',
+          step2: 'Share details',
+          step3: 'Review',
+          step4: 'Get checklist',
+          heroTitle: 'Prepare for any Central or State scheme',
+          heroSub: 'Discover Central and State Government schemes across India, ask in Marathi, Hindi, or English, or upload a document to verify your readiness.',
+          chip1: 'Find schemes for my situation',
+          chip2: 'What documents do I need?',
+          userMsg: 'I want to prepare for PM-KISAN. Here is a PDF of my 7/12 land record.',
+          overviewTitle: 'PM-KISAN pilot guidance',
+          confirmTitle: 'Confirm extracted details',
+          ctaCheck: 'Check my preparation',
+          checklistHeading: 'Preparation checklist',
+          placeholder: 'Ask a follow-up question in Marathi, Hindi, or English...'
+        },
+        mr: {
+          pilot: 'केंद्र व राज्य योजना',
+          disclaimer: 'स्वतंत्र AI सहाय्यक — सरकारी वेबसाइट नाही. तयारीसाठी मदत करते; आधार, बँक खाते किंवा OTP कधीही मागत नाही.',
+          step1: 'माहिती घ्या',
+          step2: 'तपशील द्या',
+          step3: 'तपासा',
+          step4: 'यादी मिळवा',
+          heroTitle: 'कोणत्याही केंद्र किंवा राज्य योजनेची तयारी करा',
+          heroSub: 'भारतातील केंद्र व राज्य सरकारी योजना शोधा, मराठी, हिंदी किंवा इंग्रजीत विचारा, किंवा कागदपत्र अपलोड करून तयारी तपासा.',
+          chip1: 'माझ्यासाठी योग्य योजना शोधा',
+          chip2: 'कोणती कागदपत्रे लागतात?',
+          userMsg: 'मला PM-KISAN साठी तयारी करायची आहे. हा माझा ७/१२ उतारा आहे.',
+          overviewTitle: 'योजना मार्गदर्शन',
+          confirmTitle: 'कागदपत्रातील माहिती तपासा',
+          ctaCheck: 'माझी तयारी तपासा',
+          checklistHeading: 'तयारीची तपासणी यादी',
+          placeholder: 'मराठी, हिंदी किंवा इंग्रजीत पुढील प्रश्न विचारा...'
+        },
+        hi: {
+          pilot: 'केंद्र और राज्य योजनाएं',
+          disclaimer: 'स्वतंत्र AI सहायक — सरकारी वेबसाइट नहीं। तैयारी में मदद करता है; आधार, बैंक नंबर या OTP कभी नहीं माँगता।',
+          step1: 'समझें',
+          step2: 'विवरण दें',
+          step3: 'समीक्षा करें',
+          step4: 'चेकलिस्ट देखें',
+          heroTitle: 'किसी भी केंद्र या राज्य योजना की तैयारी करें',
+          heroSub: 'भारत भर की केंद्र और राज्य सरकारी योजनाएं खोजें, मराठी, हिंदी या अंग्रेज़ी में पूछें, या दस्तावेज़ अपलोड कर तैयारी जाँचें।',
+          chip1: 'मेरी स्थिति के लिए योजनाएं खोजें',
+          chip2: 'कौन से दस्तावेज़ चाहिए?',
+          userMsg: 'मैं PM-KISAN के लिए तैयारी करना चाहता हूँ। यह मेरा भूमि रिकॉर्ड है।',
+          overviewTitle: 'योजना मार्गदर्शन',
+          confirmTitle: 'दस्तावेज़ से मिली जानकारी जाँचें',
+          ctaCheck: 'मेरी तैयारी जाँचें',
+          checklistHeading: 'तैयारी चेकलिस्ट',
+          placeholder: 'मराठी, हिंदी या अंग्रेज़ी में अगला सवाल पूछें...'
+        }
+      };
+
+      const govBtns = document.querySelectorAll('.gov-btn');
+      govBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const level = btn.getAttribute('data-gov');
+          govBtns.forEach(function (b) {
+            const active = b.getAttribute('data-gov') === level;
+            b.className = active
+              ? 'gov-btn px-3 py-0.5 rounded-full font-label text-label-sm bg-light-primary text-light-on-primary'
+              : 'gov-btn px-3 py-0.5 rounded-full font-label text-label-sm text-light-on-surface-variant';
+          });
+        });
+      });
+
+      const langSelect = document.getElementById('language-select');
+      function setLang(lang) {
+        const t = translations[lang] || translations.en;
+        document.getElementById('i18n-pilot-badge').textContent = t.pilot;
+        document.getElementById('i18n-disclaimer').textContent = t.disclaimer;
+        document.getElementById('i18n-step-1').textContent = t.step1;
+        document.getElementById('i18n-step-2').textContent = t.step2;
+        document.getElementById('i18n-step-3').textContent = t.step3;
+        document.getElementById('i18n-step-4').textContent = t.step4;
+        document.getElementById('i18n-hero-title').textContent = t.heroTitle;
+        document.getElementById('i18n-hero-sub').textContent = t.heroSub;
+        document.getElementById('i18n-chip-1').textContent = t.chip1;
+        document.getElementById('i18n-chip-2').textContent = t.chip2;
+        document.getElementById('i18n-user-msg').textContent = t.userMsg;
+        document.getElementById('i18n-overview-title').textContent = t.overviewTitle;
+        document.getElementById('i18n-confirm-title').textContent = t.confirmTitle;
+        document.getElementById('i18n-cta-check').textContent = t.ctaCheck;
+        document.getElementById('i18n-checklist-heading').textContent = t.checklistHeading;
+        document.getElementById('composer-input').placeholder = t.placeholder;
+      }
+
+      if (langSelect) {
+        langSelect.addEventListener('change', function () {
+          setLang(langSelect.value);
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

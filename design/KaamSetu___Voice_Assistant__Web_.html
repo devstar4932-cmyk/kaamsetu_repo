@@ -1,0 +1,334 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KaamSetu — Voice Assistant (Web)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="99f0f4eb9c7667dd===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#003A3E',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0F5257',
+        'light-on-primary-container': '#89C4C9',
+        'light-secondary': '#904D00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FE932C',
+        'light-on-secondary-container': '#663500',
+        'light-tertiary': '#50290C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#6B3F20',
+        'light-on-tertiary-container': '#EAAC85',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F7FAFA',
+        'light-on-background': '#181C1D',
+        'light-surface': '#F7FAFA',
+        'light-surface-dim': '#D7DBDB',
+        'light-surface-bright': '#F7FAFA',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F4F4',
+        'light-surface-container': '#EBEEEE',
+        'light-surface-container-high': '#E6E9E9',
+        'light-surface-container-highest': '#E0E3E3',
+        'light-on-surface': '#181C1D',
+        'light-surface-variant': '#DBE4E5',
+        'light-on-surface-variant': '#404849',
+        'light-outline': '#707979',
+        'light-outline-variant': '#BFC8C9',
+        'light-inverse-surface': '#2D3131',
+        'light-inverse-on-surface': '#EEF1F1',
+        'light-inverse-primary': '#96D0D6',
+        'dark-primary': '#96D0D6',
+        'dark-on-primary': '#00363A',
+        'dark-primary-container': '#0F5257',
+        'dark-on-primary-container': '#89C4C9',
+        'dark-secondary': '#FFB77D',
+        'dark-on-secondary': '#4D2600',
+        'dark-secondary-container': '#D97707',
+        'dark-on-secondary-container': '#3C1C00',
+        'dark-tertiary': '#F8B991',
+        'dark-on-tertiary': '#4D2609',
+        'dark-tertiary-container': '#6B3F20',
+        'dark-on-tertiary-container': '#EAAC85',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#101414',
+        'dark-on-background': '#E0E3E3',
+        'dark-surface': '#101414',
+        'dark-surface-dim': '#101414',
+        'dark-surface-bright': '#363A3A',
+        'dark-surface-container-lowest': '#0B0F0F',
+        'dark-surface-container-low': '#181C1D',
+        'dark-surface-container': '#1C2021',
+        'dark-surface-container-high': '#272B2B',
+        'dark-surface-container-highest': '#313536',
+        'dark-on-surface': '#E0E3E3',
+        'dark-surface-variant': '#404849',
+        'dark-on-surface-variant': '#BFC8C9',
+        'dark-outline': '#899293',
+        'dark-outline-variant': '#404849',
+        'dark-inverse-surface': '#E0E3E3',
+        'dark-inverse-on-surface': '#2D3131',
+        'dark-inverse-primary': '#2B676C',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Noto Serif"', 'sans-serif'],
+        'headline': ['"Noto Serif"', 'sans-serif'],
+        'title': ['"Public Sans"', 'sans-serif'],
+        'body': ['"Public Sans"', 'sans-serif'],
+        'label': ['"Public Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'card-enter': '220ms',
+        'card-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'card-enter': '0ms',
+        'card-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'card-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'card-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col bg-light-surface">
+
+    <!-- Top Web App Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
+      <div class="max-w-6xl mx-auto px-gutter-lg py-3 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-10 h-10 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">account_balance</span>
+          </div>
+          <div class="flex flex-col">
+            <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface leading-tight">KaamSetu</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Central &amp; State Schemes</span>
+          </div>
+        </div>
+
+        <nav aria-label="Main navigation" class="hidden md:flex items-center gap-gutter-xs">
+          <a href="#" class="px-3.5 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md">Home</a>
+          <a href="#" class="px-3.5 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md">Scheme Directory</a>
+          <a href="#" aria-current="page" class="px-3.5 py-2 rounded-md bg-light-primary/10 text-light-primary font-label text-label-md">Ask by Voice</a>
+          <a href="#" class="px-3.5 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md">Readiness Report</a>
+        </nav>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <!-- Persistent All-India Language Selector -->
+          <div class="inline-flex items-center gap-1.5 bg-light-surface-container-low border border-light-outline-variant rounded-full pl-3 pr-1.5 py-0.5">
+            <span class="material-symbols-outlined text-body-lg text-light-primary shrink-0" aria-hidden="true">translate</span>
+            <select id="language-select" aria-label="Select Indian language" class="bg-transparent border-0 py-1 pl-0.5 pr-6 font-label text-label-sm text-light-on-surface focus:ring-0 cursor-pointer">
+              <option value="en" selected>English</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="mr">मराठी (Marathi)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="te">తెలుగు (Telugu)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="gu">ગુજરાતી (Gujarati)</option>
+              <option value="kn">ಕನ್ನಡ (Kannada)</option>
+              <option value="ml">മലയാളം (Malayalam)</option>
+              <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+              <option value="or">ଓଡ଼ିଆ (Odia)</option>
+              <option value="as">অসমীয়া (Assamese)</option>
+              <option value="ur">اردو (Urdu)</option>
+              <option value="ne">नेपाली (Nepali)</option>
+              <option value="sa">संस्कृतम् (Sanskrit)</option>
+              <option value="mai">मैथिली (Maithili)</option>
+              <option value="kok">कोंकणी (Konkani)</option>
+              <option value="doi">डोगरी (Dogri)</option>
+              <option value="mni">মৈতৈলোন্ (Manipuri)</option>
+              <option value="brx">बड़ो (Bodo)</option>
+              <option value="sat">ᱥᱟᱱᱛᱟᱲᱤ (Santali)</option>
+              <option value="ks">कॉशुर (Kashmiri)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Plain-Language Assurance Bar -->
+    <div class="bg-light-surface-container-low border-b border-light-outline-variant">
+      <div class="max-w-6xl mx-auto px-gutter-lg py-2 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-light-primary text-title-md shrink-0" aria-hidden="true">verified_user</span>
+          <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">
+            Speak in your own language to ask about schemes, missing papers, or document readiness. Never share Aadhaar or OTPs.
+          </p>
+        </div>
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0">Voice &amp; Listen ready</span>
+      </div>
+    </div>
+
+    <!-- Main Two-Column Voice Workspace -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-gutter-lg py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- Left Column: Microphone & Quick Voice Prompts (5 cols) -->
+      <section class="lg:col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col items-center text-center gap-gutter-lg">
+        <button id="mic-toggle-btn" type="button" aria-label="Click to speak your question" class="w-28 h-28 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm hover:bg-light-primary-container transition-colors">
+          <span class="material-symbols-outlined text-display-lg" aria-hidden="true">mic</span>
+        </button>
+
+        <div class="flex flex-col gap-1">
+          <h1 id="mic-status-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">
+            Click mic &amp; speak
+          </h1>
+          <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant text-pretty">
+            No typing needed. Ask in Hindi, Marathi, Tamil, Telugu, Bengali, or any of 22+ Indian languages.
+          </p>
+        </div>
+
+        <div class="w-full bg-light-surface-container-low border border-light-outline-variant rounded-xl p-gutter-md text-left flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-primary">You asked by voice:</span>
+          <p id="spoken-transcript" data-design-text-token="body-md" class="text-body-md text-light-on-surface">
+            &#34;What papers are missing for PM-KISAN, and is my 7/12 paper ready?&#34;
+          </p>
+        </div>
+
+        <div class="w-full flex flex-col gap-gutter-xs text-left">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Or tap a common question:</span>
+          <button type="button" data-q="Which Central or State schemes can a farmer get?" class="quick-voice-chip w-full text-left px-3.5 py-2.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:bg-light-surface-container">
+            &#34;Which Central or State schemes can I get?&#34;
+          </button>
+          <button type="button" data-q="What papers are needed for Majhi Ladki Bahin?" class="quick-voice-chip w-full text-left px-3.5 py-2.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:bg-light-surface-container">
+            &#34;What papers are needed for Ladki Bahin?&#34;
+          </button>
+          <button type="button" data-q="How do I check if my bank is linked with Aadhaar?" class="quick-voice-chip w-full text-left px-3.5 py-2.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:bg-light-surface-container">
+            &#34;How to check if bank is linked with Aadhaar?&#34;
+          </button>
+        </div>
+      </section>
+
+      <!-- Right Column: Spoken Answer & Clear Visual Status (7 cols) -->
+      <section class="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-lg">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-sm pb-gutter-md border-b border-light-outline-variant">
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-sm text-light-primary">PM-KISAN Samman Nidhi • Central Govt</span>
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Voice Answer &amp; Paper Status</h2>
+          </div>
+          <button id="listen-btn" type="button" class="inline-flex items-center gap-gutter-xs px-4 py-2.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors shrink-0">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">volume_up</span>
+            <span>Listen to answer</span>
+          </button>
+        </div>
+
+        <p data-design-text-token="body-lg" class="text-body-lg text-light-on-surface text-pretty">
+          Your 7/12 land paper is ready. One item is missing: keep your mobile number active for OTP on the official website. Also ask your bank branch if your account is linked with Aadhaar.
+        </p>
+
+        <!-- Clear Visual Status Cards -->
+        <div class="grid grid-cols-1 gap-gutter-sm">
+          <div class="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <span class="font-title text-title-md text-light-on-surface">7/12 Land Paper</span>
+              <span class="font-label text-label-sm text-light-on-surface-variant">Name and land size (1.42 Ha) checked</span>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm shrink-0">Ready</span>
+          </div>
+
+          <div class="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <span class="font-title text-title-md text-light-on-surface">Bank Aadhaar Link</span>
+              <span class="font-label text-label-sm text-light-on-surface-variant">Ask your bank branch to confirm</span>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm shrink-0">Need to check</span>
+          </div>
+
+          <div class="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col">
+              <span class="font-title text-title-md text-light-on-surface">Active Mobile for OTP</span>
+              <span class="font-label text-label-sm text-light-on-surface-variant">Required when applying at CSC or portal</span>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm shrink-0">Missing</span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-sm border-t border-light-outline-variant">
+          <button type="button" class="px-gutter-lg py-2.5 rounded-md bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container-low">
+            Upload paper photo
+          </button>
+          <button type="button" class="px-gutter-lg py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container">
+            Open full readiness report
+          </button>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+
+</body></html>

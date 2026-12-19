@@ -1,0 +1,6 @@
+{
+  "name": "KaamSetu",
+  "description": "Independent AI assistant to prepare paperwork for Central and State Government schemes across India in 22+ Indian languages.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

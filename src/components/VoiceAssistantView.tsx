@@ -1,0 +1,620 @@
+import { useState, useRef, useEffect } from 'react';
+import { Mic, Volume2, Square, Send, Loader2, AlertTriangle, Radio } from 'lucide-react';
+import { detectSensitiveNumbers } from '../data/schemes';
+import { getLanguageOption, getStrings } from '../data/languages';
+import { speakText, stopSpeaking } from '../utils/speech';
+import {
+  isMediaRecorderSupported,
+  startAudioRecording,
+  transcribeAudioBlob,
+  type ActiveAudioRecording,
+} from '../utils/audioRecorder';
+import { connectLiveVoiceSession, type LiveVoiceHandle } from '../utils/liveVoiceClient';
+import type { AppView, ChecklistEvaluatedItem, SchemeDefinition } from '../types';
+import { StatusBadge } from './StatusBadge';
+
+interface VoiceAssistantViewProps {
+  language: string;
+  activeScheme: SchemeDefinition;
+  evaluatedChecklist: ChecklistEvaluatedItem[];
+  onNavigate: (view: AppView) => void;
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+export function VoiceAssistantView({
+  language,
+  activeScheme,
+  evaluatedChecklist,
+  onNavigate,
+}: VoiceAssistantViewProps) {
+  const t = getStrings(language);
+  const langOpt = getLanguageOption(language);
+
+  const [voiceMode, setVoiceMode] = useState<'record' | 'live'>('record');
+  const [liveConnecting, setLiveConnecting] = useState(false);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [isThinking, setIsThinking] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isAudioLoading, setIsAudioLoading] = useState(false);
+  const [transcript, setTranscript] = useState(
+    `What papers are missing for ${activeScheme.shortName}, and is my primary document ready?`
+  );
+  const [answer, setAnswer] = useState(
+    `Based on your current session for ${activeScheme.name}, review the status cards below. Tap the mic to record in ${langOpt.label} or switch to Live Voice for a real-time conversation.`
+  );
+  const [followUps, setFollowUps] = useState<string[]>([
+    'Which Central or State schemes can a farmer get?',
+    'What papers are needed for Majhi Ladki Bahin?',
+    'How do I check if my bank is linked with Aadhaar?',
+  ]);
+  const [typedInput, setTypedInput] = useState('');
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [privacyWarning, setPrivacyWarning] = useState<string | null>(null);
+
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const activeRecordingRef = useRef<ActiveAudioRecording | null>(null);
+  const liveHandleRef = useRef<LiveVoiceHandle | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  const stopTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setRecordingSeconds(0);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopTimer();
+      recognitionRef.current?.stop();
+      activeRecordingRef.current?.cancel();
+      liveHandleRef.current?.disconnect();
+      stopSpeaking();
+    };
+  }, []);
+
+  const askQuestion = async (questionText: string) => {
+    const clean = questionText.trim();
+    if (!clean || isThinking) return;
+
+    const pii = detectSensitiveNumbers(clean);
+    if (pii) {
+      setPrivacyWarning(pii);
+      return;
+    }
+
+    setPrivacyWarning(null);
+    setVoiceNotice(null);
+    setTranscript(clean);
+    setIsThinking(true);
+
+    try {
+      const checklistSummary = evaluatedChecklist
+        .map((c) => `${c.title}: ${c.status}`)
+        .join('; ');
+
+      const res = await fetch('/api/voice-ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: clean,
+          languageName: langOpt.label,
+          schemeName: activeScheme.name,
+          schemePortal: activeScheme.portalLabel,
+          checklistSummary,
+        }),
+      });
+      const data = (await res.json()) as {
+        answer?: string;
+        followUps?: string[];
+        privacyWarning?: string | null;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not reach voice assistant.');
+      }
+
+      const replyText =
+        data.answer || 'Please verify required documents on the official .gov.in portal.';
+      setAnswer(replyText);
+      if (Array.isArray(data.followUps) && data.followUps.length > 0) {
+        setFollowUps(data.followUps);
+      }
+      if (data.privacyWarning) {
+        setPrivacyWarning(data.privacyWarning);
+      }
+    } catch (err) {
+      setVoiceNotice(err instanceof Error ? err.message : 'Unable to answer right now.');
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const stopAndTranscribeRecording = async () => {
+    const rec = activeRecordingRef.current;
+    activeRecordingRef.current = null;
+    stopTimer();
+    setIsListening(false);
+    if (!rec) return;
+
+    setIsTranscribing(true);
+    setVoiceNotice(null);
+    try {
+      const blob = await rec.stop();
+      if (blob.size < 400) {
+        setVoiceNotice('Recording was too short. Tap the mic, speak your question, and tap again to send.');
+        return;
+      }
+      const { transcript: spokenText, privacyWarning: warn } = await transcribeAudioBlob(
+        blob,
+        langOpt.label
+      );
+      if (warn) setPrivacyWarning(warn);
+      if (spokenText.trim()) {
+        await askQuestion(spokenText);
+      } else {
+        setVoiceNotice('Could not hear clearly. Please try again or type your question below.');
+      }
+    } catch (err) {
+      setVoiceNotice(
+        err instanceof Error
+          ? err.message
+          : 'Could not transcribe audio. You can type your question below instead.'
+      );
+    } finally {
+      setIsTranscribing(false);
+    }
+  };
+
+  const startWebSpeechFallback = () => {
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+
+    if (!Ctor) {
+      setVoiceNotice(
+        'Microphone recording is not available in this browser. Type your question below or tap a quick question.'
+      );
+      return;
+    }
+
+    try {
+      const rec = new Ctor();
+      rec.lang = langOpt.bcp47;
+      rec.continuous = false;
+      rec.interimResults = false;
+
+      rec.onresult = (event) => {
+        const spoken = event.results?.[0]?.[0]?.transcript || '';
+        if (spoken.trim()) {
+          void askQuestion(spoken);
+        }
+      };
+
+      rec.onerror = (event) => {
+        setIsListening(false);
+        if (event.error === 'not-allowed') {
+          setVoiceNotice('Microphone permission was blocked. You can type your question below instead.');
+        } else {
+          setVoiceNotice('Could not hear clearly. Please try again or type your question.');
+        }
+      };
+
+      rec.onend = () => {
+        setIsListening(false);
+      };
+
+      recognitionRef.current = rec;
+      rec.start();
+      setIsListening(true);
+    } catch {
+      setIsListening(false);
+      setVoiceNotice('Could not start microphone. Type your question below instead.');
+    }
+  };
+
+  const toggleLiveVoice = async () => {
+    if (liveConnected || liveConnecting) {
+      liveHandleRef.current?.disconnect();
+      liveHandleRef.current = null;
+      setLiveConnected(false);
+      setLiveConnecting(false);
+      return;
+    }
+
+    stopSpeaking();
+    setIsSpeaking(false);
+    setVoiceNotice(null);
+    setLiveConnecting(true);
+
+    try {
+      const checklistSummary = evaluatedChecklist
+        .map((c) => `${c.title}: ${c.status}`)
+        .join('; ');
+      let liveInBuf = '';
+      let liveOutBuf = '';
+
+      const handle = await connectLiveVoiceSession(
+        {
+          schemeName: activeScheme.name,
+          schemePortal: activeScheme.portalLabel,
+          languageName: langOpt.label,
+          checklistSummary,
+        },
+        {
+          onReady: () => {
+            setLiveConnecting(false);
+            setLiveConnected(true);
+            setAnswer(`Live Voice connected in ${langOpt.label}. Speak naturally anytime.`);
+          },
+          onInputTranscript: (chunk) => {
+            liveInBuf = `${liveInBuf} ${chunk}`.trim();
+            setTranscript(liveInBuf);
+          },
+          onOutputTranscript: (chunk) => {
+            liveOutBuf = `${liveOutBuf} ${chunk}`.trim();
+            setAnswer(liveOutBuf);
+          },
+          onError: (msg) => {
+            setVoiceNotice(msg);
+          },
+          onClose: () => {
+            liveHandleRef.current = null;
+            setLiveConnected(false);
+            setLiveConnecting(false);
+          },
+        }
+      );
+      liveHandleRef.current = handle;
+    } catch (err) {
+      setLiveConnecting(false);
+      setLiveConnected(false);
+      setVoiceNotice(
+        err instanceof Error
+          ? err.message
+          : 'Could not start Live Voice session. Try Record & Ask mode.'
+      );
+    }
+  };
+
+  const toggleMic = async () => {
+    if (voiceMode === 'live') {
+      await toggleLiveVoice();
+      return;
+    }
+    if (isTranscribing || isThinking) return;
+
+    if (isListening) {
+      if (activeRecordingRef.current) {
+        await stopAndTranscribeRecording();
+      } else {
+        recognitionRef.current?.stop();
+        setIsListening(false);
+      }
+      return;
+    }
+
+    stopSpeaking();
+    setIsSpeaking(false);
+    setVoiceNotice(null);
+
+    if (isMediaRecorderSupported()) {
+      try {
+        const rec = await startAudioRecording();
+        activeRecordingRef.current = rec;
+        setIsListening(true);
+        setRecordingSeconds(0);
+        timerRef.current = window.setInterval(() => {
+          setRecordingSeconds((prev) => {
+            if (prev + 1 >= 20) {
+              void stopAndTranscribeRecording();
+              return 20;
+            }
+            return prev + 1;
+          });
+        }, 1000);
+        return;
+      } catch (err) {
+        const errName = err instanceof Error ? err.name : '';
+        if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+          setVoiceNotice(
+            'Microphone permission was denied. Allow microphone access or type your question below.'
+          );
+          return;
+        }
+        // Fall back to browser SpeechRecognition if MediaRecorder fails
+      }
+    }
+
+    startWebSpeechFallback();
+  };
+
+  const handleListenToggle = () => {
+    if (isSpeaking || isAudioLoading) {
+      stopSpeaking();
+      setIsSpeaking(false);
+      setIsAudioLoading(false);
+      return;
+    }
+    const started = speakText(
+      answer,
+      language,
+      () => {
+        setIsSpeaking(false);
+        setIsAudioLoading(false);
+      },
+      (loading) => setIsAudioLoading(loading)
+    );
+    setIsSpeaking(started);
+  };
+
+  const formattedTime = `0:${String(recordingSeconds).padStart(2, '0')}`;
+
+  return (
+    <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Left Column: Mic & Prompts (5 cols) */}
+      <section className="lg:col-span-5 bg-surface-lowest border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col items-center text-center gap-5">
+        <div
+          role="group"
+          aria-label="Voice mode"
+          className="inline-flex items-center bg-surface-low rounded-full p-0.5 border border-outline-variant"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              if (liveConnected || liveConnecting) {
+                liveHandleRef.current?.disconnect();
+                liveHandleRef.current = null;
+                setLiveConnected(false);
+                setLiveConnecting(false);
+              }
+              setVoiceMode('record');
+            }}
+            className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+              voiceMode === 'record'
+                ? 'bg-primary text-on-primary'
+                : 'text-on-surface-variant hover:text-on-surface'
+            }`}
+          >
+            Record &amp; Ask
+          </button>
+          <button
+            type="button"
+            onClick={() => setVoiceMode('live')}
+            className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+              voiceMode === 'live'
+                ? 'bg-primary text-on-primary'
+                : 'text-on-surface-variant hover:text-on-surface'
+            }`}
+          >
+            <Radio className="w-3 h-3" aria-hidden="true" />
+            <span>Live Voice</span>
+          </button>
+        </div>
+
+        <div className="relative flex items-center justify-center">
+          {(isListening || liveConnected) && (
+            <span
+              className="absolute w-32 h-32 rounded-full bg-secondary/25 voice-ring-active pointer-events-none"
+              aria-hidden="true"
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => void toggleMic()}
+            disabled={isTranscribing || isThinking}
+            aria-label={
+              voiceMode === 'live'
+                ? liveConnected
+                  ? 'End live voice call'
+                  : 'Start live voice conversation'
+                : isListening
+                  ? 'Stop recording and ask'
+                  : 'Click to record your voice question'
+            }
+            className={`relative w-28 h-28 rounded-full flex items-center justify-center transition-colors cursor-pointer ks-focus disabled:opacity-70 ${
+              isListening || liveConnected
+                ? 'bg-secondary text-on-secondary'
+                : 'bg-primary text-on-primary hover:bg-primary-container'
+            }`}
+          >
+            {isTranscribing || liveConnecting ? (
+              <Loader2 className="w-10 h-10 animate-spin" aria-hidden="true" />
+            ) : isListening || liveConnected ? (
+              <Square className="w-9 h-9 fill-current" aria-hidden="true" />
+            ) : (
+              <Mic className="w-10 h-10" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <h1 className="font-headline text-[22px] font-semibold text-on-surface">
+            {liveConnecting
+              ? 'Connecting Live Voice...'
+              : liveConnected
+                ? `Live in ${langOpt.label} — tap to end`
+                : isTranscribing
+                  ? `Transcribing ${langOpt.label}...`
+                  : isListening
+                    ? `Recording (${formattedTime}) — tap to send`
+                    : voiceMode === 'live'
+                      ? 'Start real-time Live Voice'
+                      : t.voiceHeading}
+          </h1>
+          <p className="text-sm text-on-surface-variant leading-relaxed">
+            {t.voiceSub}
+          </p>
+        </div>
+
+        {/* Typed fallback */}
+        <form
+          className="w-full flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typedInput.trim()) {
+              const q = typedInput;
+              setTypedInput('');
+              void askQuestion(q);
+            }
+          }}
+        >
+          <input
+            type="text"
+            value={typedInput}
+            onChange={(e) => setTypedInput(e.target.value)}
+            placeholder={`Or type in ${langOpt.label}...`}
+            aria-label="Type your question"
+            className="flex-1 min-w-0 px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-xs text-on-surface placeholder:text-on-surface-variant focus:bg-surface-lowest focus:border-primary focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={isThinking || isTranscribing || !typedInput.trim()}
+            aria-label="Send question"
+            className="w-9 h-9 rounded-[10px] bg-primary text-on-primary flex items-center justify-center hover:bg-primary-container disabled:opacity-50 shrink-0 cursor-pointer"
+          >
+            <Send className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </form>
+
+        <div className="w-full bg-surface-low border border-outline-variant rounded-[14px] p-4 text-left flex flex-col gap-1">
+          <span className="text-xs font-semibold text-primary">You asked:</span>
+          <p className="text-sm text-on-surface leading-relaxed">&ldquo;{transcript}&rdquo;</p>
+        </div>
+
+        <div className="w-full flex flex-col gap-2 text-left">
+          <span className="text-xs font-semibold text-on-surface">
+            Or tap a common question:
+          </span>
+          {followUps.map((q) => (
+            <button
+              key={q}
+              type="button"
+              onClick={() => void askQuestion(q)}
+              className="w-full text-left px-3.5 py-2.5 rounded-[10px] bg-surface-low border border-outline-variant text-xs font-semibold text-on-surface hover:bg-surface-container transition-colors cursor-pointer ks-focus"
+            >
+              &ldquo;{q}&rdquo;
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Right Column: Spoken Answer & Status Cards (7 cols) */}
+      <section className="lg:col-span-7 bg-surface-lowest border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-outline-variant">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-xs font-semibold text-primary">
+              {activeScheme.name} · {activeScheme.stateLabel}
+            </span>
+            <h2 className="font-headline text-[22px] font-semibold text-on-surface">
+              Voice Answer &amp; Paper Status
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={handleListenToggle}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors shrink-0 cursor-pointer ks-focus"
+          >
+            {isAudioLoading ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                <span>Preparing audio...</span>
+              </>
+            ) : isSpeaking ? (
+              <>
+                <Square className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Stop</span>
+              </>
+            ) : (
+              <>
+                <Volume2 className="w-4 h-4" aria-hidden="true" />
+                <span>{t.listenAnswer}</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {privacyWarning && (
+          <div className="bg-warning-container/60 border border-warning rounded-[12px] p-3 text-xs font-medium text-on-warning-container flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{privacyWarning}</span>
+          </div>
+        )}
+
+        {voiceNotice && (
+          <div className="bg-error-container/50 border border-error/40 rounded-[12px] p-3 text-xs font-medium text-on-error-container">
+            {voiceNotice}
+          </div>
+        )}
+
+        {isThinking || isTranscribing ? (
+          <div className="flex items-center gap-2.5 text-sm text-on-surface-variant py-2">
+            <Loader2 className="w-4 h-4 animate-spin text-primary" />
+            <span>
+              {isTranscribing
+                ? `Transcribing your voice in ${langOpt.label}...`
+                : `Preparing answer in ${langOpt.label}...`}
+            </span>
+          </div>
+        ) : (
+          <p className="text-[16px] text-on-surface leading-relaxed">{answer}</p>
+        )}
+
+        {/* Paper Status Cards synced with active session */}
+        <div className="grid grid-cols-1 gap-2.5">
+          {evaluatedChecklist.map((item) => (
+            <div
+              key={item.id}
+              className="p-4 rounded-[14px] bg-surface-low border border-outline-variant flex items-center justify-between gap-3"
+            >
+              <div className="flex flex-col min-w-0">
+                <span className="text-[15px] font-semibold text-on-surface leading-snug">
+                  {item.title}
+                </span>
+                <span className="text-xs font-medium text-on-surface-variant leading-relaxed">
+                  {item.detail}
+                </span>
+              </div>
+              <StatusBadge status={item.status} compact />
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-outline-variant">
+          <button
+            type="button"
+            onClick={() => onNavigate('document')}
+            className="px-5 py-2.5 rounded-[10px] bg-surface-lowest text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer ks-focus"
+          >
+            Upload paper photo
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('report')}
+            className="px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
+          >
+            Open full readiness report
+          </button>
+        </div>
+      </section>
+    </main>
+  );
+}

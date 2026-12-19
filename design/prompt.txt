@@ -1,0 +1,1 @@
+Tech stack: React JS, React Native and Spring boot. You can hotlink images from the html
