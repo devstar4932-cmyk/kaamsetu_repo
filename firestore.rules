@@ -248,6 +248,157 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isValidSyncMeta(data) {
+      return data.keys().hasAll([
+          'seeded',
+          'schemeCount',
+          'lastAddedCount',
+          'lastSyncMode',
+          'ownerId',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'seeded',
+          'schemeCount',
+          'lastAddedCount',
+          'lastSyncMode',
+          'ownerId',
+          'updatedAt'
+        ])
+        && data.seeded is bool
+        && data.schemeCount is int
+        && data.schemeCount >= 0
+        && data.schemeCount <= 500
+        && data.lastAddedCount is int
+        && data.lastAddedCount >= 0
+        && data.lastAddedCount <= 500
+        && data.lastSyncMode is string
+        && data.lastSyncMode.size() >= 2
+        && data.lastSyncMode.size() <= 64
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    match /sync_meta/{metaId} {
+      allow get: if isValidId(metaId)
+        && metaId == 'catalog'
+        && (resource == null || existing().seeded is bool);
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(metaId)
+        && metaId == 'catalog'
+        && isValidSyncMeta(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(metaId)
+        && metaId == 'catalog'
+        && isValidSyncMeta(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'seeded',
+          'schemeCount',
+          'lastAddedCount',
+          'lastSyncMode',
+          'ownerId',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    function isValidSchemeVector(data, schemeId) {
+      return data.keys().hasAll([
+          'schemeId',
+          'vectorModel',
+          'dims',
+          'vector',
+          'compactChunk',
+          'contentHash',
+          'isPublished',
+          'ownerId',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schemeId',
+          'vectorModel',
+          'dims',
+          'vector',
+          'compactChunk',
+          'contentHash',
+          'isPublished',
+          'ownerId',
+          'updatedAt'
+        ])
+        && data.schemeId is string
+        && data.schemeId.size() >= 2
+        && data.schemeId.size() <= 64
+        && data.schemeId.matches('^[a-z0-9_\\-]+$')
+        && data.schemeId == schemeId
+        && data.vectorModel is string
+        && data.vectorModel.size() <= 40
+        && data.vectorModel in ['local-tfidf-256', 'gemini-embedding-2-768']
+        && data.dims is int
+        && data.dims >= 64
+        && data.dims <= 768
+        && data.vector is list
+        && data.vector.size() >= 64
+        && data.vector.size() <= 768
+        && data.vector.size() == data.dims
+        && data.vector[0] is number
+        && data.compactChunk is string
+        && data.compactChunk.size() >= 5
+        && data.compactChunk.size() <= 700
+        && data.contentHash is string
+        && data.contentHash.size() >= 4
+        && data.contentHash.size() <= 64
+        && data.contentHash.matches('^[a-z0-9]+$')
+        && data.isPublished is bool
+        && data.isPublished == true
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    match /scheme_vectors/{schemeId} {
+      allow get: if isValidId(schemeId)
+        && (resource == null || existing().isPublished == true);
+
+      allow list: if existing().isPublished == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(schemeId)
+        && isValidSchemeVector(incoming(), schemeId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(schemeId)
+        && isValidSchemeVector(incoming(), schemeId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().schemeId == existing().schemeId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'vectorModel',
+          'dims',
+          'vector',
+          'compactChunk',
+          'contentHash',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
     match /users/{userId}/sessions/{sessionId} {
       allow get: if isVerifiedUser()
         && isValidId(userId)

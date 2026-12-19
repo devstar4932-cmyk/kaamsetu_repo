@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { HelpCircle, CheckCircle2, Circle } from 'lucide-react';
+import { formatStr, getPageStrings } from '../data/languages';
 import type { AppView, SchemeDefinition } from '../types';
 
 interface GuidedIntakeViewProps {
+  language: string;
   activeScheme: SchemeDefinition;
   answers: Record<string, number>;
   onAnswerChange: (questionId: string, optionIndex: number) => void;
@@ -10,11 +12,13 @@ interface GuidedIntakeViewProps {
 }
 
 export function GuidedIntakeView({
+  language,
   activeScheme,
   answers,
   onAnswerChange,
   onNavigate,
 }: GuidedIntakeViewProps) {
+  const p = getPageStrings(language);
   const questions = activeScheme.questions;
   const [currentIndex, setCurrentIndex] = useState(0);
 
@@ -49,7 +53,7 @@ export function GuidedIntakeView({
               {activeScheme.shortName} · {activeScheme.stateLabel}
             </span>
             <span className="font-mono text-xs font-medium text-on-surface-variant tabular-nums">
-              Question {currentIndex + 1} of {questions.length}
+              {formatStr(p.intakeQuestionTpl, { current: currentIndex + 1, total: questions.length })}
             </span>
           </div>
           <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
@@ -120,7 +124,7 @@ export function GuidedIntakeView({
             disabled={currentIndex === 0}
             className="px-5 py-2.5 rounded-[10px] bg-surface-lowest text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-low disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer ks-focus"
           >
-            Previous
+            {p.intakePrev}
           </button>
 
           <div className="flex items-center gap-2">
@@ -129,14 +133,14 @@ export function GuidedIntakeView({
               onClick={handleNext}
               className="px-3.5 py-2.5 rounded-[10px] text-on-surface-variant text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer ks-focus"
             >
-              Skip
+              {p.intakeSkip}
             </button>
             <button
               type="button"
               onClick={handleNext}
               className="px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
             >
-              {currentIndex === questions.length - 1 ? 'Generate checklist' : 'Next question'}
+              {currentIndex === questions.length - 1 ? p.intakeGenerate : p.intakeNext}
             </button>
           </div>
         </div>
@@ -147,10 +151,10 @@ export function GuidedIntakeView({
         <section className="bg-surface-lowest border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-headline text-[18px] font-semibold text-on-surface">
-              Live preparation snapshot
+              {p.intakeSnapshotTitle}
             </h2>
             <span className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold whitespace-nowrap shrink-0">
-              In progress
+              {p.intakeInProgress}
             </span>
           </div>
 
@@ -159,7 +163,7 @@ export function GuidedIntakeView({
               const isCurrent = idx === currentIndex;
               const chosenIdx = answers[item.id];
               const isAnswered = chosenIdx !== undefined;
-              const answerSummary = isAnswered ? item.options[chosenIdx].label : 'Pending answer';
+              const answerSummary = isAnswered ? item.options[chosenIdx].label : p.intakePending;
 
               return (
                 <li key={item.id}>
@@ -191,7 +195,7 @@ export function GuidedIntakeView({
                           : 'bg-surface-container text-on-surface-variant'
                       }`}
                     >
-                      {isCurrent ? 'Current' : isAnswered ? 'Answered' : 'Next'}
+                      {isCurrent ? p.intakeCurrent : isAnswered ? p.intakeAnswered : p.intakeNextBadge}
                     </span>
                   </button>
                 </li>
@@ -201,14 +205,14 @@ export function GuidedIntakeView({
 
           <div className="pt-3 border-t border-outline-variant flex items-center justify-between gap-3">
             <span className="text-xs font-medium text-on-surface-variant">
-              Have a document instead?
+              {p.intakeHaveDoc}
             </span>
             <button
               type="button"
               onClick={() => onNavigate('document')}
               className="px-3 py-1.5 rounded-[10px] bg-surface-low border border-outline-variant text-primary text-xs font-semibold hover:bg-surface-container whitespace-nowrap shrink-0 cursor-pointer ks-focus"
             >
-              Upload PDF / photo
+              {p.intakeUploadPhoto}
             </button>
           </div>
         </section>

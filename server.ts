@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { KaamSetuVectorDb, type VectorSchemeInput } from './vectorDb.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,6 +34,10 @@ interface BackendScheme {
 // Load canonical scheme catalog strictly on the backend (43 Central + 28 States + 8 UTs)
 const SCHEMES_PATH = path.resolve(__dirname, 'backend-data', 'schemes.json');
 const BACKEND_SCHEMES: BackendScheme[] = JSON.parse(fs.readFileSync(SCHEMES_PATH, 'utf-8')) as BackendScheme[];
+
+// Zero-token 256-dim local Vector DB initialized deterministically at boot (0 Gemini tokens)
+const vectorDb = new KaamSetuVectorDb();
+vectorDb.upsertAll(BACKEND_SCHEMES as unknown as VectorSchemeInput[]);
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -158,6 +163,8 @@ async function startServer() {
         if (req.headers.authorization) headers.authorization = req.headers.authorization;
         const uidHeader = req.headers['x-kaamsetu-uid'];
         if (typeof uidHeader === 'string') headers['x-kaamsetu-uid'] = uidHeader;
+        const syncSecretHeader = req.headers['x-sync-secret'];
+        if (typeof syncSecretHeader === 'string') headers['x-sync-secret'] = syncSecretHeader;
 
         const init: RequestInit = {
           method: req.method,
@@ -220,6 +227,53 @@ async function startServer() {
       return;
     }
     res.json(scheme);
+  });
+
+  // Zero-Token Vector DB endpoints (search, stats, optional incremental gemini-embedding-2 upgrade)
+  app.get('/api/vectors/stats', (_req: Request, res: Response) => {
+    res.json(vectorDb.stats());
+  });
+
+  app.get('/api/vectors/search', (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? redactPII(req.query.q.trim()) : '';
+    const topK = Math.max(1, Math.min(20, Number(req.query.topK) || 6));
+    if (!q) {
+      res.json({ query: '', hits: [], tokensUsed: 0, engine: 'local-tfidf-256' });
+      return;
+    }
+    const hits = vectorDb.search(q, topK).map((h) => ({
+      scheme: h.entry.scheme,
+      score: Math.round(h.score * 1000) / 1000,
+      compactChunk: h.entry.compactChunk,
+    }));
+    res.json({ query: q, count: hits.length, hits, tokensUsed: 0, engine: 'local-tfidf-256' });
+  });
+
+  app.post('/api/vectors/build', async (req: Request, res: Response) => {
+    try {
+      const mode = req.body?.mode === 'gemini' ? 'gemini' : 'local';
+      const localUpdated = vectorDb.upsertAll(BACKEND_SCHEMES as unknown as VectorSchemeInput[]);
+      let geminiEmbedded = 0;
+      if (mode === 'gemini') {
+        const ai = getGeminiClient();
+        if (!ai) {
+          res.status(503).json({ error: 'GEMINI_API_KEY is required for optional gemini-embedding-2 upgrade.' });
+          return;
+        }
+        const maxEmbeds = Math.max(1, Math.min(25, Number(req.body?.maxEmbeds) || 10));
+        geminiEmbedded = await vectorDb.upgradeGeminiEmbeddings(ai, maxEmbeds);
+      }
+      res.json({
+        mode,
+        localUpdated,
+        geminiEmbedded,
+        tokensUsed: mode === 'local' ? 0 : undefined,
+        stats: vectorDb.stats(),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to build vector index.';
+      res.status(502).json({ error: message });
+    }
   });
 
   // Live Scheme Discovery & Sync via Gemini + Google Search Grounding
@@ -458,13 +512,14 @@ async function startServer() {
         },
       };
 
-      // Upsert into runtime catalog so subsequent GET /api/schemes calls include it
+      // Upsert into runtime catalog & zero-token Vector DB
       const existingIdx = BACKEND_SCHEMES.findIndex((s) => s.id === normalizedScheme.id);
       if (existingIdx >= 0) {
         BACKEND_SCHEMES[existingIdx] = normalizedScheme;
       } else {
         BACKEND_SCHEMES.unshift(normalizedScheme);
       }
+      vectorDb.upsert(normalizedScheme as unknown as VectorSchemeInput);
 
       res.json({
         scheme: normalizedScheme,
@@ -472,6 +527,363 @@ async function startServer() {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to discover scheme right now.';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  // Token-Optimized Midnight Delta Sync Job (ID-only delta prompt -> Gemini + Google Search -> max 3 new schemes)
+  app.post('/api/jobs/sync-schemes', async (req: Request, res: Response) => {
+    try {
+      const configuredSecret = (process.env.SYNC_JOB_SECRET || '').trim();
+      const providedSecret =
+        typeof req.headers['x-sync-secret'] === 'string' ? req.headers['x-sync-secret'].trim() : '';
+      const triggerMode = typeof req.body?.trigger === 'string' ? req.body.trigger.trim() : 'on-demand';
+
+      if (configuredSecret && (triggerMode === 'cron' || providedSecret.length > 0)) {
+        const expectedBuf = Buffer.from(configuredSecret);
+        const actualBuf = Buffer.from(providedSecret);
+        if (
+          expectedBuf.length !== actualBuf.length ||
+          !crypto.timingSafeEqual(expectedBuf, actualBuf)
+        ) {
+          res.status(401).json({ error: 'Invalid X-Sync-Secret header.' });
+          return;
+        }
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'Nightly Gemini scheme sync requires GEMINI_API_KEY in Settings > Secrets.',
+        });
+        return;
+      }
+
+      const rawIds: string[] = Array.isArray(req.body?.existingIds)
+        ? req.body.existingIds
+            .filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
+            .map((x: string) =>
+              x
+                .toLowerCase()
+                .replace(/[^a-z0-9_-]+/g, '_')
+                .replace(/^_+|_+$/g, '')
+                .slice(0, 64)
+            )
+            .filter(Boolean)
+        : BACKEND_SCHEMES.map((s) => s.id);
+
+      const existingSet = new Set(rawIds);
+      const compactSlugs = Array.from(existingSet).slice(0, 250).join(',');
+      const maxNew = Math.max(1, Math.min(3, Number(req.body?.maxNew) || 3));
+
+      // Step 1 (Scout): Compact ID-only delta discovery prompt (~250 tokens vs ~40k full catalog)
+      const scoutPrompt = [
+        `Existing scheme slugs already in DB (${existingSet.size}): ${compactSlugs}`,
+        `Task: Using official Indian .gov.in / .nic.in / myscheme.gov.in sources, identify up to ${maxNew} newly launched (2024-2026) or widely used missed Central or State Indian government citizen welfare schemes NOT listed above.`,
+        'For each scheme give ONLY concise facts: official name, slug, level (central/state), stateCode, stateLabel, sector, official .gov.in URL, 1-sentence summary, 1-line benefit, 3 short eligibility checks, and 3 required documents. Zero PII.',
+      ].join('\n');
+
+      const grounded = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: scoutPrompt,
+        system_instruction: SYSTEM_BASE,
+        tools: [{ type: 'google_search' }],
+        generation_config: { thinking_level: 'low' },
+        store: false,
+      });
+
+      const sources: Array<{ url: string; title?: string }> = [];
+      const seenUrls = new Set<string>();
+      for (const step of grounded.steps ?? []) {
+        if (step.type === 'model_output') {
+          for (const block of step.content ?? []) {
+            if (block.type === 'text') {
+              for (const ann of block.annotations ?? []) {
+                if (ann.type === 'url_citation' && ann.url && !seenUrls.has(ann.url)) {
+                  seenUrls.add(ann.url);
+                  sources.push({ url: ann.url, title: ann.title });
+                }
+              }
+            }
+          }
+        }
+      }
+
+      const researchNotes = (grounded.output_text || '').trim().slice(0, 4500);
+      if (!researchNotes) {
+        res.json({
+          newSchemes: [],
+          addedCount: 0,
+          sources: [],
+          promptSlugsSent: existingSet.size,
+          tokenOptimization: 'id-only-delta',
+        });
+        return;
+      }
+
+      // Step 2 (Verifier/Normalizer): Strict compact JSON array matching Firestore schema
+      const deltaSchema = {
+        type: 'object',
+        properties: {
+          schemes: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                name: { type: 'string' },
+                shortName: { type: 'string' },
+                level: { type: 'string', enum: ['central', 'state'] },
+                stateCode: { type: 'string' },
+                stateLabel: { type: 'string' },
+                sector: {
+                  type: 'string',
+                  enum: ['Agriculture', 'Health', 'Welfare', 'Housing', 'Education', 'Employment'],
+                },
+                summary: { type: 'string' },
+                portalUrl: { type: 'string' },
+                portalLabel: { type: 'string' },
+                benefitLine: { type: 'string' },
+                documentHint: { type: 'string' },
+                questions: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      id: { type: 'string' },
+                      shortLabel: { type: 'string' },
+                      title: { type: 'string' },
+                      subtitle: { type: 'string' },
+                      why: { type: 'string' },
+                      linkedChecklistId: { type: 'string' },
+                      options: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            label: { type: 'string' },
+                            hint: { type: 'string' },
+                            effectStatus: {
+                              type: 'string',
+                              enum: ['ready', 'needs_confirmation', 'missing'],
+                            },
+                          },
+                          required: ['label', 'hint', 'effectStatus'],
+                        },
+                      },
+                    },
+                    required: ['id', 'shortLabel', 'title', 'subtitle', 'why', 'options'],
+                  },
+                },
+                checklist: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      id: { type: 'string' },
+                      title: { type: 'string' },
+                      description: { type: 'string' },
+                      defaultStatus: {
+                        type: 'string',
+                        enum: ['ready', 'needs_confirmation', 'missing', 'not_checked'],
+                      },
+                      nextStepHint: { type: 'string' },
+                    },
+                    required: ['id', 'title', 'description', 'defaultStatus', 'nextStepHint'],
+                  },
+                },
+              },
+              required: [
+                'id',
+                'name',
+                'shortName',
+                'level',
+                'stateCode',
+                'stateLabel',
+                'sector',
+                'summary',
+                'portalUrl',
+                'portalLabel',
+                'benefitLine',
+                'documentHint',
+                'questions',
+                'checklist',
+              ],
+            },
+          },
+        },
+        required: ['schemes'],
+      };
+
+      const structured = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: [
+          `Convert up to ${maxNew} NEW schemes from the notes below into compact KaamSetu JSON. Exclude any slug in: ${compactSlugs}`,
+          'Each scheme must have 2-3 concise questions and 3 checklist items, prefer .gov.in URLs, and contain zero PII.',
+          `Notes:\n${researchNotes}`,
+          sources.length > 0 ? `URLs:\n${sources.slice(0, 6).map((s) => s.url).join('\n')}` : '',
+        ].join('\n\n'),
+        system_instruction: `${SYSTEM_BASE}\nOutput strict compact JSON only.`,
+        generation_config: { thinking_level: 'minimal' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: deltaSchema,
+        },
+        store: false,
+      });
+
+      const scoutTokens = Number((grounded as { usage?: { total_tokens?: number } }).usage?.total_tokens ?? 0);
+      const verifierTokens = Number((structured as { usage?: { total_tokens?: number } }).usage?.total_tokens ?? 0);
+
+      const parsed = JSON.parse(structured.output_text || '{"schemes":[]}') as {
+        schemes?: Array<Record<string, unknown>>;
+      };
+      const validSectors = new Set([
+        'Agriculture',
+        'Health',
+        'Welfare',
+        'Housing',
+        'Education',
+        'Employment',
+      ]);
+      const todayLabel = new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+      const newSchemes: BackendScheme[] = [];
+
+      for (const item of (parsed.schemes ?? []).slice(0, maxNew)) {
+        const slug = String(item.id || item.shortName || item.name || '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 56);
+        if (!slug || existingSet.has(slug)) continue;
+        existingSet.add(slug);
+
+        const level = item.level === 'state' ? 'state' : 'central';
+        const stateCodeRaw = String(item.stateCode || (level === 'central' ? 'all' : 'in'))
+          .toLowerCase()
+          .replace(/[^a-z]/g, '')
+          .slice(0, 12);
+        const stateCode = stateCodeRaw.length >= 2 ? stateCodeRaw : level === 'central' ? 'all' : 'in';
+
+        const rawPortal = String(item.portalUrl || sources[0]?.url || 'https://www.myscheme.gov.in').trim();
+        const safePortalUrl = /^https?:\/\//i.test(rawPortal)
+          ? rawPortal.slice(0, 290)
+          : `https://${rawPortal}`.slice(0, 290);
+        const portalLabel = String(
+          item.portalLabel ||
+            safePortalUrl.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0] ||
+            'myscheme.gov.in'
+        ).slice(0, 115);
+
+        const sector = validSectors.has(String(item.sector)) ? String(item.sector) : 'Welfare';
+        const checklist =
+          Array.isArray(item.checklist) && item.checklist.length > 0
+            ? item.checklist.slice(0, 6)
+            : [
+                {
+                  id: 'identity_doc',
+                  title: 'Official Identity & Residence Proof',
+                  description: 'Verify identity and state residence details match.',
+                  defaultStatus: 'needs_confirmation',
+                  nextStepHint: 'Keep original proof ready before visiting the official portal.',
+                },
+              ];
+        const questions =
+          Array.isArray(item.questions) && item.questions.length > 0
+            ? item.questions.slice(0, 4)
+            : [
+                {
+                  id: 'eligibility_check',
+                  shortLabel: 'Eligibility',
+                  title: `Do you meet the official criteria for ${String(item.shortName || item.name)}?`,
+                  subtitle: 'Confirm before preparing papers.',
+                  why: 'Ensures accurate document checklist.',
+                  linkedChecklistId: String((checklist[0] as Record<string, unknown>)?.id || 'identity_doc'),
+                  options: [
+                    { label: 'Yes', hint: 'Matches official criteria', effectStatus: 'ready' },
+                    { label: 'Not sure', hint: 'Verify on portal', effectStatus: 'needs_confirmation' },
+                  ],
+                },
+              ];
+
+        const normalized: BackendScheme = {
+          id: slug,
+          name: redactPII(String(item.name || slug)).trim().slice(0, 155),
+          shortName: redactPII(String(item.shortName || item.name || slug)).trim().slice(0, 75),
+          level,
+          stateCode,
+          stateLabel: String(item.stateLabel || (level === 'central' ? 'Central Govt' : 'State Govt'))
+            .trim()
+            .slice(0, 75),
+          sector,
+          summary: redactPII(String(item.summary || 'Official Indian government welfare scheme.'))
+            .trim()
+            .slice(0, 480),
+          portalUrl: safePortalUrl,
+          portalLabel,
+          verifiedDate: `Synced ${todayLabel}`,
+          rulesStatus: 'ready',
+          benefitLine: redactPII(String(item.benefitLine || 'Verify official benefit on portal'))
+            .trim()
+            .slice(0, 230),
+          documentHint: redactPII(
+            String(item.documentHint || 'Keep official identity and eligibility papers ready')
+          )
+            .trim()
+            .slice(0, 230),
+          questions,
+          checklist,
+          sampleDoc: {
+            fileName: `${slug}_sample_checklist.pdf`,
+            fileSize: '420 KB',
+            pages: '1 page',
+            excerptTitle: `${String(item.shortName || slug).slice(0, 60)} — Sample Paper`,
+            excerptLines: [
+              `Scheme: ${String(item.name || slug).slice(0, 100)}`,
+              `Official Portal: ${portalLabel}`,
+              'Only non-sensitive preparation fields are extracted (Zero-PII).',
+            ],
+            fields: [
+              {
+                id: 'applicant_name',
+                label: 'Applicant Name',
+                value: 'Sample Citizen',
+                confidence: 0.96,
+                pageRef: 'Page 1',
+              },
+            ],
+          },
+        };
+
+        // Zero-token semantic near-duplicate guard via Vector DB
+        const nearDup = vectorDb.findNearDuplicate(normalized as unknown as VectorSchemeInput, 0.86);
+        if (nearDup) {
+          continue;
+        }
+
+        newSchemes.push(normalized);
+        if (!BACKEND_SCHEMES.some((s) => s.id === normalized.id)) {
+          BACKEND_SCHEMES.unshift(normalized);
+        }
+        vectorDb.upsert(normalized as unknown as VectorSchemeInput);
+      }
+
+      res.json({
+        newSchemes,
+        addedCount: newSchemes.length,
+        sources: sources.slice(0, 5),
+        promptSlugsSent: rawIds.length,
+        tokenOptimization: 'id-only-delta+minimal-verifier',
+        tokenUsage: {
+          scoutTotalTokens: scoutTokens,
+          verifierTotalTokens: verifierTokens,
+          combinedTotalTokens: scoutTokens + verifierTokens,
+        },
+        trigger: triggerMode,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to execute midnight scheme sync.';
       res.status(502).json({ error: message });
     }
   });
@@ -501,12 +913,35 @@ async function startServer() {
     });
   });
 
-  // Voice & Scheme Q&A endpoint
+  // Voice & Scheme Q&A endpoint (Vector DB first -> 0 Gemini tokens for routine queries; minimal RAG fallback)
   app.post('/api/voice-ask', async (req: Request, res: Response) => {
     try {
       const { question, languageName, schemeName, schemePortal, checklistSummary } = req.body ?? {};
       if (!question || typeof question !== 'string' || !question.trim()) {
         res.status(400).json({ error: 'Please provide a question.' });
+        return;
+      }
+
+      const privacyWarning = detectPIIWarning(question);
+      const safeQuestion = redactPII(question.trim());
+      const safeChecklist = typeof checklistSummary === 'string' ? redactPII(checklistSummary) : '';
+
+      // 1. Try zero-token local Vector DB resolution FIRST (0 Gemini API tokens!)
+      const vectorResolved = vectorDb.resolveQuestion({
+        question: safeQuestion,
+        languageName: typeof languageName === 'string' ? languageName : 'English',
+        activeSchemeName: typeof schemeName === 'string' ? schemeName : undefined,
+        checklistSummary: safeChecklist,
+      });
+
+      if (vectorResolved.answeredDirectly && vectorResolved.answer) {
+        res.json({
+          answer: vectorResolved.answer,
+          followUps: vectorResolved.followUps ?? [],
+          privacyWarning,
+          source: 'vector-db',
+          tokensUsed: 0,
+        });
         return;
       }
 
@@ -518,15 +953,13 @@ async function startServer() {
         return;
       }
 
-      const privacyWarning = detectPIIWarning(question);
-      const safeQuestion = redactPII(question.trim());
-      const safeChecklist = typeof checklistSummary === 'string' ? redactPII(checklistSummary) : '';
-
+      // 2. Minimal-context RAG fallback (inject ONLY compact top vector chunk + minimal thinking)
       const prompt = [
         `Active scheme: ${schemeName || 'General Central & State Schemes'} (${schemePortal || 'india.gov.in'})`,
-        `Preferred reply language: ${languageName || 'English'}`,
-        safeChecklist ? `Current checklist status: ${safeChecklist}` : '',
-        `Citizen question: ${safeQuestion}`,
+        `Reply language: ${languageName || 'English'}`,
+        vectorResolved.compactContext ? `Vector DB facts:\n${vectorResolved.compactContext}` : '',
+        safeChecklist ? `Checklist: ${safeChecklist}` : '',
+        `Question: ${safeQuestion}`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -534,8 +967,8 @@ async function startServer() {
       const interaction = await ai.interactions.create({
         model: 'gemini-helium',
         input: prompt,
-        system_instruction: `${SYSTEM_BASE}\nReturn a helpful spoken-friendly answer and 2 concise follow-up question suggestions in the requested language.`,
-        generation_config: { thinking_level: 'low' },
+        system_instruction: `${SYSTEM_BASE}\nReturn a concise spoken-friendly answer and 2 short follow-up questions in the requested language.`,
+        generation_config: { thinking_level: 'minimal' },
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -562,6 +995,8 @@ async function startServer() {
         answer: parsed.answer || 'Please check the official government portal for exact guidelines.',
         followUps: Array.isArray(parsed.followUps) ? parsed.followUps.slice(0, 2) : [],
         privacyWarning,
+        source: 'vector-rag-gemini',
+        tokensUsed: Number((interaction as { usage?: { total_tokens?: number } }).usage?.total_tokens ?? 0),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to process voice question.';
@@ -569,12 +1004,33 @@ async function startServer() {
     }
   });
 
-  // Preparation Workspace multi-turn chat endpoint
+  // Preparation Workspace multi-turn chat endpoint (Vector DB first -> 0 tokens; compact RAG fallback)
   app.post('/api/chat', async (req: Request, res: Response) => {
     try {
       const { message, history, languageName, schemeName, schemePortal, checklistSummary } = req.body ?? {};
       if (!message || typeof message !== 'string' || !message.trim()) {
         res.status(400).json({ error: 'Message cannot be empty.' });
+        return;
+      }
+
+      const privacyWarning = detectPIIWarning(message);
+      const safeMessage = redactPII(message.trim());
+
+      // 1. Try zero-token Vector DB resolution FIRST (0 Gemini tokens!)
+      const vectorResolved = vectorDb.resolveQuestion({
+        question: safeMessage,
+        languageName: typeof languageName === 'string' ? languageName : 'English',
+        activeSchemeName: typeof schemeName === 'string' ? schemeName : undefined,
+        checklistSummary: typeof checklistSummary === 'string' ? redactPII(checklistSummary) : undefined,
+      });
+
+      if (vectorResolved.answeredDirectly && vectorResolved.answer) {
+        res.json({
+          answer: vectorResolved.answer,
+          privacyWarning,
+          source: 'vector-db',
+          tokensUsed: 0,
+        });
         return;
       }
 
@@ -586,23 +1042,22 @@ async function startServer() {
         return;
       }
 
-      const privacyWarning = detectPIIWarning(message);
-      const safeMessage = redactPII(message.trim());
       const safeHistory = Array.isArray(history)
         ? history
-            .slice(-6)
+            .slice(-4)
             .map((h: { role?: string; text?: string }) => {
               const roleLabel = h.role === 'user' ? 'Citizen' : 'KaamSetu';
-              return `${roleLabel}: ${redactPII(String(h.text || ''))}`;
+              return `${roleLabel}: ${redactPII(String(h.text || '')).slice(0, 220)}`;
             })
             .join('\n')
         : '';
 
       const prompt = [
         `Active scheme: ${schemeName || 'General Central & State Schemes'} (${schemePortal || 'india.gov.in'})`,
-        `Preferred reply language: ${languageName || 'English'}`,
-        checklistSummary ? `Checklist status: ${redactPII(String(checklistSummary))}` : '',
-        safeHistory ? `Recent conversation:\n${safeHistory}` : '',
+        `Reply language: ${languageName || 'English'}`,
+        vectorResolved.compactContext ? `Vector DB facts:\n${vectorResolved.compactContext}` : '',
+        checklistSummary ? `Checklist: ${redactPII(String(checklistSummary))}` : '',
+        safeHistory ? `Recent:\n${safeHistory}` : '',
         `Citizen: ${safeMessage}`,
       ]
         .filter(Boolean)
@@ -612,12 +1067,17 @@ async function startServer() {
         model: 'gemini-helium',
         input: prompt,
         system_instruction: `${SYSTEM_BASE}\nHelp the user prepare paperwork step by step. Use clear plain prose without markdown clutter or raw code.`,
-        generation_config: { thinking_level: 'low' },
+        generation_config: { thinking_level: 'minimal' },
         store: false,
       });
 
       const answer = interaction.output_text?.trim() || 'I could not generate a reply. Please verify details on the official portal.';
-      res.json({ answer, privacyWarning });
+      res.json({
+        answer,
+        privacyWarning,
+        source: 'vector-rag-gemini',
+        tokensUsed: Number((interaction as { usage?: { total_tokens?: number } }).usage?.total_tokens ?? 0),
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to reach assistant.';
       res.status(502).json({ error: message });

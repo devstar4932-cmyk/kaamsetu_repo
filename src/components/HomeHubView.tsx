@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Search, Mic, Upload, Compass, Shield, ExternalLink, X, ArrowRight } from 'lucide-react';
-import { getStrings } from '../data/languages';
+import { Search, Mic, Upload, Compass, Shield, ExternalLink, ArrowRight } from 'lucide-react';
+import { formatStr, getPageStrings, getStrings } from '../data/languages';
 import type { AppView, ChecklistEvaluatedItem, SchemeDefinition, UploadedDocumentState } from '../types';
+import citizenVoiceImg from '../assets/images/citizen_voice_help_1797708840529.jpg';
+import citizenPapersImg from '../assets/images/citizen_papers_check_1797708841368.jpg';
+import citizenCscImg from '../assets/images/citizen_csc_visit_1797708841752.jpg';
 
 const HERO_BANNER_IMG = '/images/kaamsetu-banner.jpg';
-const VOICE_SHOWCASE_IMG = '/images/kaamsetu-voice.jpg';
-const DOC_SHOWCASE_IMG = '/images/kaamsetu-doc-ocr.jpg';
-const ARCHITECTURE_IMG = '/images/kaamsetu-architecture.jpg';
 
 interface HomeHubViewProps {
   language: string;
@@ -32,8 +32,8 @@ export function HomeHubView({
   onClearSession,
 }: HomeHubViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null);
   const t = getStrings(language);
+  const p = getPageStrings(language);
 
   const featuredIds = ['pm_kisan', 'ladki_bahin', 'pm_jay', 'gruha_lakshmi'];
   const featuredSchemes = schemes.filter((s) => featuredIds.includes(s.id));
@@ -151,7 +151,7 @@ export function HomeHubView({
         <section className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-headline text-[21px] font-semibold text-on-surface">
-              {searchQuery.trim() ? 'Matching schemes' : t.featuredHeading}
+              {searchQuery.trim() ? p.matchingSchemes : t.featuredHeading}
             </h2>
             <button
               type="button"
@@ -165,14 +165,14 @@ export function HomeHubView({
           {filteredFeatured.length === 0 ? (
             <div className="bg-surface-lowest border border-outline-variant rounded-[16px] p-6 text-center flex flex-col items-center gap-2">
               <p className="text-sm font-medium text-on-surface">
-                No scheme matches &ldquo;{searchQuery}&rdquo;.
+                {formatStr(p.noSchemeMatchTpl, { query: searchQuery })}
               </p>
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 className="text-xs font-semibold text-primary hover:underline cursor-pointer"
               >
-                Clear search
+                {p.clearSearch}
               </button>
             </div>
           ) : (
@@ -212,7 +212,7 @@ export function HomeHubView({
                       onClick={() => onSelectSchemeAndPrepare(scheme.id, 'intake')}
                       className="px-3.5 py-1.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors whitespace-nowrap shrink-0 cursor-pointer ks-focus"
                     >
-                      Prepare
+                      {p.prepareBtn}
                     </button>
                   </div>
                 </article>
@@ -221,39 +221,50 @@ export function HomeHubView({
           )}
         </section>
 
-        {/* Visual Walkthrough & Architecture */}
+        {/* 3 Simple Steps for Everyday Citizens */}
         <section className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col gap-1">
             <h2 className="font-headline text-[21px] font-semibold text-on-surface">
-              How KaamSetu prepares your paperwork
+              {p.howTitle}
             </h2>
+            <p className="text-sm text-on-surface-variant leading-relaxed">
+              {p.howSub}
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
             <article className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col justify-between hover:border-outline transition-colors">
               <button
                 type="button"
-                onClick={() => setPreviewImage({ src: VOICE_SHOWCASE_IMG, title: 'Live Multilingual Voice Assistant' })}
+                onClick={() => onNavigate('voice')}
                 className="block w-full overflow-hidden border-b border-outline-variant bg-surface-low cursor-pointer ks-focus"
-                aria-label="Preview Live Multilingual Voice Assistant visual"
+                aria-label={`${p.step1Label}: ${p.step1Title}`}
               >
                 <img
-                  src={VOICE_SHOWCASE_IMG}
-                  alt="KaamSetu Live Voice Assistant in 22 Indian languages"
-                  className="block w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
+                  src={citizenVoiceImg}
+                  alt={p.step1Title}
+                  referrerPolicy="no-referrer"
+                  className="block w-full aspect-video object-cover object-top hover:scale-[1.02] transition-transform duration-300"
                 />
               </button>
-              <div className="p-3.5 flex flex-col gap-2">
-                <h3 className="text-sm font-semibold text-on-surface">22-Language Live Voice</h3>
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  Speak naturally in your preferred Indian language and hear clear paperwork steps read aloud.
-                </p>
+              <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11px] font-semibold tracking-wide uppercase text-primary">
+                    {p.step1Label}
+                  </span>
+                  <h3 className="text-[15px] font-semibold text-on-surface leading-snug">
+                    {p.step1Title}
+                  </h3>
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    {p.step1Desc}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('voice')}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline self-start cursor-pointer ks-focus rounded"
                 >
-                  <span>Try Voice Assistant</span>
+                  <span>{p.step1Cta}</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
@@ -262,27 +273,35 @@ export function HomeHubView({
             <article className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col justify-between hover:border-outline transition-colors">
               <button
                 type="button"
-                onClick={() => setPreviewImage({ src: DOC_SHOWCASE_IMG, title: 'Zero-PII Document Confirmation' })}
+                onClick={() => onNavigate('document')}
                 className="block w-full overflow-hidden border-b border-outline-variant bg-surface-low cursor-pointer ks-focus"
-                aria-label="Preview Zero-PII Document Confirmation visual"
+                aria-label={`${p.step2Label}: ${p.step2Title}`}
               >
                 <img
-                  src={DOC_SHOWCASE_IMG}
-                  alt="KaamSetu Document Confirmation with automatic PII redaction"
-                  className="block w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
+                  src={citizenPapersImg}
+                  alt={p.step2Title}
+                  referrerPolicy="no-referrer"
+                  className="block w-full aspect-video object-cover object-top hover:scale-[1.02] transition-transform duration-300"
                 />
               </button>
-              <div className="p-3.5 flex flex-col gap-2">
-                <h3 className="text-sm font-semibold text-on-surface">Zero-PII Document Scan</h3>
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  Review only non-sensitive fields while Aadhaar, bank numbers, and files are automatically redacted and purged.
-                </p>
+              <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11px] font-semibold tracking-wide uppercase text-primary">
+                    {p.step2Label}
+                  </span>
+                  <h3 className="text-[15px] font-semibold text-on-surface leading-snug">
+                    {p.step2Title}
+                  </h3>
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    {p.step2Desc}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('document')}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline self-start cursor-pointer ks-focus rounded"
                 >
-                  <span>Inspect a Document</span>
+                  <span>{p.step2Cta}</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
@@ -291,27 +310,35 @@ export function HomeHubView({
             <article className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col justify-between hover:border-outline transition-colors">
               <button
                 type="button"
-                onClick={() => setPreviewImage({ src: ARCHITECTURE_IMG, title: 'KaamSetu End-to-End Architecture' })}
+                onClick={() => onNavigate('report')}
                 className="block w-full overflow-hidden border-b border-outline-variant bg-surface-low cursor-pointer ks-focus"
-                aria-label="Inspect KaamSetu End-to-End Architecture diagram"
+                aria-label={`${p.step3Label}: ${p.step3Title}`}
               >
                 <img
-                  src={ARCHITECTURE_IMG}
-                  alt="KaamSetu End-to-End Architecture across React 19, Spring Boot, Gemini Live, Firestore, and Cloud Run"
-                  className="block w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
+                  src={citizenCscImg}
+                  alt={p.step3Title}
+                  referrerPolicy="no-referrer"
+                  className="block w-full aspect-video object-cover object-top hover:scale-[1.02] transition-transform duration-300"
                 />
               </button>
-              <div className="p-3.5 flex flex-col gap-2">
-                <h3 className="text-sm font-semibold text-on-surface">Privacy-First Architecture</h3>
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  Backend-served 43-scheme catalog, Gemini Live &amp; Search grounding, Firestore sync, and transient Cloud Storage.
-                </p>
+              <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11px] font-semibold tracking-wide uppercase text-primary">
+                    {p.step3Label}
+                  </span>
+                  <h3 className="text-[15px] font-semibold text-on-surface leading-snug">
+                    {p.step3Title}
+                  </h3>
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    {p.step3Desc}
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setPreviewImage({ src: ARCHITECTURE_IMG, title: 'KaamSetu End-to-End Architecture' })}
+                  onClick={() => onNavigate('report')}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline self-start cursor-pointer ks-focus rounded"
                 >
-                  <span>View Full Diagram</span>
+                  <span>{p.step3Cta}</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
@@ -328,7 +355,7 @@ export function HomeHubView({
               {t.activeSession}
             </h2>
             <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-xs font-semibold tabular-nums whitespace-nowrap shrink-0">
-              {readyCount} of {evaluatedChecklist.length} ready
+              {formatStr(p.readyOfTotalTpl, { ready: readyCount, total: evaluatedChecklist.length })}
             </span>
           </div>
 
@@ -338,11 +365,30 @@ export function HomeHubView({
             </span>
             <p className="text-sm text-on-surface-variant leading-relaxed">
               {uploadedDoc?.confirmed
-                ? `${uploadedDoc.fileName} confirmed. `
-                : 'No document uploaded yet. '}
-              {needsCheckCount > 0 && `${needsCheckCount} item${needsCheckCount > 1 ? 's' : ''} need confirmation`}
-              {needsCheckCount > 0 && missingCount > 0 ? ' and ' : ''}
-              {missingCount > 0 ? `${missingCount} missing.` : needsCheckCount > 0 ? '.' : 'All items checked.'}
+                ? (() => {
+                    const tpl = p.docConfirmedTpl;
+                    const idx = tpl.indexOf('{fileName}');
+                    if (idx === -1) return `${formatStr(tpl, { fileName: uploadedDoc.fileName })} `;
+                    const before = tpl.slice(0, idx);
+                    const after = tpl.slice(idx + '{fileName}'.length);
+                    return (
+                      <>
+                        {before}
+                        <bdi dir="ltr" className="font-mono text-[13px]">
+                          {uploadedDoc.fileName}
+                        </bdi>
+                        {after}{' '}
+                      </>
+                    );
+                  })()
+                : `${p.noDocUploadedYet} `}
+              {needsCheckCount > 0 && formatStr(p.needsCheckCountTpl, { count: needsCheckCount })}
+              {needsCheckCount > 0 && missingCount > 0 ? ' · ' : ''}
+              {missingCount > 0
+                ? formatStr(p.missingCountTpl, { count: missingCount })
+                : needsCheckCount > 0
+                  ? ''
+                  : p.allItemsChecked}
             </p>
           </div>
 
@@ -359,7 +405,7 @@ export function HomeHubView({
               onClick={() => onNavigate('workspace')}
               className="w-full px-4 py-2.5 rounded-[10px] bg-surface-low text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-container transition-colors cursor-pointer ks-focus"
             >
-              Open preparation workspace
+              {p.openWorkspaceBtn}
             </button>
             <button
               type="button"
@@ -379,47 +425,12 @@ export function HomeHubView({
             </h2>
           </div>
           <ul className="flex flex-col gap-2 text-sm text-on-surface-variant leading-relaxed">
-            <li>Zero permanent storage of uploaded files</li>
-            <li>Official .gov.in source links with verification dates</li>
-            <li>Preparation aid only — never guarantees approval</li>
+            <li>{p.privacyBullet1}</li>
+            <li>{p.privacyBullet2}</li>
+            <li>{p.privacyBullet3}</li>
           </ul>
         </section>
       </aside>
-
-      {/* Lightbox Modal for Visual Previews */}
-      {previewImage && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={previewImage.title}
-          onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 bg-on-surface/75 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-surface-lowest border border-outline-variant rounded-[20px] max-w-4xl w-full overflow-hidden shadow-xl flex flex-col"
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant">
-              <span className="text-sm font-semibold text-on-surface">{previewImage.title}</span>
-              <button
-                type="button"
-                onClick={() => setPreviewImage(null)}
-                aria-label="Close preview"
-                className="w-8 h-8 rounded-[10px] hover:bg-surface-low flex items-center justify-center text-on-surface-variant cursor-pointer ks-focus"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="bg-surface-low p-3">
-              <img
-                src={previewImage.src}
-                alt={previewImage.title}
-                className="w-full h-auto max-h-[75vh] object-contain rounded-[12px]"
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </main>
   );
 }

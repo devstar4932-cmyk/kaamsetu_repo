@@ -525,6 +525,142 @@ public class GeminiService {
     }
   }
 
+  /**
+   * Token-optimized delta discovery: sends ONLY compact existing scheme slugs (saving ~99% input
+   * tokens vs full JSON) to Gemini with Google Search grounding and low thinking level.
+   */
+  @SuppressWarnings("unchecked")
+  public Map<String, Object> discoverDeltaSchemes(List<String> existingIds, int maxNew) {
+    int cappedMax = Math.max(1, Math.min(3, maxNew));
+    Set<String> existingSet = new HashSet<>();
+    if (existingIds != null) {
+      for (String raw : existingIds) {
+        if (raw != null && !raw.isBlank()) {
+          existingSet.add(raw.trim().toLowerCase().replaceAll("[^a-z0-9_-]+", "_"));
+        }
+      }
+    }
+    String compactSlugs = String.join(",", existingSet);
+
+    String scoutPrompt = String.join(
+        "\n",
+        "Existing scheme slugs already in DB (" + existingSet.size() + "): " + compactSlugs,
+        "Task: Using official Indian .gov.in / .nic.in / myscheme.gov.in sources, identify up to "
+            + cappedMax
+            + " newly launched (2024-2026) or missed major Central or State Indian government citizen welfare schemes NOT listed above.",
+        "For each scheme give concise facts: official name, slug, level (central/state), stateCode, stateLabel, sector, official .gov.in URL, 1-sentence summary, 1-line benefit, 2-3 eligibility checks, and 3 required documents. Zero PII.");
+
+    Map<String, Object> scoutPayload = new HashMap<>();
+    scoutPayload.put("model", textModel);
+    scoutPayload.put("input", scoutPrompt);
+    scoutPayload.put("system_instruction", SYSTEM_BASE);
+    scoutPayload.put("tools", List.of(Map.of("type", "google_search")));
+    scoutPayload.put("generation_config", Map.of("thinking_level", "low"));
+    scoutPayload.put("store", false);
+
+    JsonNode grounded = callInteractions(scoutPayload);
+    List<Map<String, String>> sources = new ArrayList<>();
+    Set<String> seenUrls = new HashSet<>();
+    for (JsonNode step : grounded.path("steps")) {
+      if ("model_output".equals(step.path("type").asText())) {
+        for (JsonNode block : step.path("content")) {
+          if ("text".equals(block.path("type").asText())) {
+            for (JsonNode ann : block.path("annotations")) {
+              String url = ann.path("url").asText("");
+              if ("url_citation".equals(ann.path("type").asText()) && !url.isEmpty() && seenUrls.add(url)) {
+                Map<String, String> src = new HashMap<>();
+                src.put("url", url);
+                if (ann.hasNonNull("title")) {
+                  src.put("title", ann.get("title").asText());
+                }
+                sources.add(src);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    String notes = extractOutputText(grounded);
+    if (notes.isEmpty()) {
+      return Map.of(
+          "newSchemes", List.of(),
+          "sources", List.of(),
+          "promptSlugsSent", existingSet.size());
+    }
+    if (notes.length() > 4500) {
+      notes = notes.substring(0, 4500);
+    }
+
+    String structPrompt = String.join(
+        "\n\n",
+        "Convert up to " + cappedMax + " NEW schemes from these notes into strict JSON: {\"schemes\": [...]}.",
+        "Exclude any slug already in: " + compactSlugs,
+        "Each object needs: id (lowercase_slug), name, shortName, level (central|state), stateCode, stateLabel, sector (Agriculture|Health|Welfare|Housing|Education|Employment), summary, portalUrl, portalLabel, benefitLine, documentHint, questions (2-3 items), checklist (3 items).",
+        "Notes:\n" + notes);
+
+    Map<String, Object> structPayload = new HashMap<>();
+    structPayload.put("model", textModel);
+    structPayload.put("input", structPrompt);
+    structPayload.put("system_instruction", SYSTEM_BASE + "\nReturn strictly valid JSON only.");
+    structPayload.put("generation_config", Map.of("thinking_level", "minimal"));
+    structPayload.put("response_format", Map.of("type", "text", "mime_type", "application/json"));
+    structPayload.put("store", false);
+
+    JsonNode structured = callInteractions(structPayload);
+    int scoutTokens = grounded.path("usage").path("total_tokens").asInt(0);
+    int verifierTokens = structured.path("usage").path("total_tokens").asInt(0);
+    String jsonText = extractOutputText(structured);
+
+    List<Map<String, Object>> normalizedList = new ArrayList<>();
+    try {
+      Map<String, Object> parsed =
+          objectMapper.readValue(jsonText, new TypeReference<Map<String, Object>>() {});
+      Object rawSchemes = parsed.get("schemes");
+      if (rawSchemes instanceof List<?> list) {
+        for (Object itemObj : list) {
+          if (!(itemObj instanceof Map<?, ?> rawMap) || normalizedList.size() >= cappedMax) {
+            continue;
+          }
+          Map<String, Object> scheme = new HashMap<>((Map<String, Object>) rawMap);
+          String rawId = String.valueOf(scheme.getOrDefault("id", scheme.getOrDefault("shortName", "")))
+              .toLowerCase()
+              .replaceAll("[^a-z0-9]+", "_")
+              .replaceAll("^_+|_+$", "");
+          if (rawId.length() > 56) {
+            rawId = rawId.substring(0, 56);
+          }
+          if (rawId.isEmpty() || !existingSet.add(rawId)) {
+            continue;
+          }
+          scheme.put("id", rawId);
+          scheme.putIfAbsent("rulesStatus", "ready");
+          scheme.putIfAbsent("verifiedDate", "Synced");
+          scheme.putIfAbsent("sampleDoc", Map.of(
+              "fileName", rawId + "_sample.pdf",
+              "fileSize", "420 KB",
+              "pages", "1 page",
+              "excerptTitle", scheme.getOrDefault("shortName", rawId) + " — Sample Paper",
+              "excerptLines", List.of("Official portal: " + scheme.getOrDefault("portalLabel", "myscheme.gov.in")),
+              "fields", List.of()));
+          normalizedList.add(scheme);
+        }
+      }
+    } catch (Exception ex) {
+      log.warn("Delta sync JSON parse warning: {}", ex.getMessage());
+    }
+
+    Map<String, Object> result = new HashMap<>();
+    result.put("newSchemes", normalizedList);
+    result.put("sources", sources.size() > 5 ? sources.subList(0, 5) : sources);
+    result.put("promptSlugsSent", existingIds == null ? 0 : existingIds.size());
+    result.put("tokenUsage", Map.of(
+        "scoutTotalTokens", scoutTokens,
+        "verifierTotalTokens", verifierTokens,
+        "combinedTotalTokens", scoutTokens + verifierTokens));
+    return result;
+  }
+
   private static String defaultIfBlank(String value, String fallback) {
     return value == null || value.isBlank() ? fallback : value.trim();
   }

@@ -12,7 +12,7 @@ import {
   Globe,
   Loader2,
 } from 'lucide-react';
-import { getLanguageOption, getStrings } from '../data/languages';
+import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
 import { speakText, stopSpeaking } from '../utils/speech';
 import type {
   AppView,
@@ -47,6 +47,7 @@ export function ReadinessReportView({
   const [verifiedSources, setVerifiedSources] = useState<GroundedSource[]>([]);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const t = getStrings(language);
+  const p = getPageStrings(language);
   const langOpt = getLanguageOption(language);
 
   useEffect(() => {
@@ -147,7 +148,7 @@ export function ReadinessReportView({
         <section className="bg-surface-lowest border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="font-headline text-[26px] sm:text-[28px] leading-[1.2] font-semibold text-on-surface tabular-nums">
-              {readyItems.length} of {evaluatedChecklist.length} papers ready for preparation
+              {formatStr(p.reportSummaryTpl, { ready: readyItems.length, total: evaluatedChecklist.length })}
             </h1>
             <button
               type="button"
@@ -157,7 +158,7 @@ export function ReadinessReportView({
               {isSpeaking ? (
                 <>
                   <Square className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Stop reading</span>
+                  <span>{p.reportStopReading}</span>
                 </>
               ) : (
                 <>
@@ -168,12 +169,12 @@ export function ReadinessReportView({
             </button>
           </div>
           <p className="text-[15px] text-on-surface-variant leading-relaxed max-w-prose">
-            {uploadedDoc?.confirmed ? `${uploadedDoc.fileName} is confirmed. ` : ''}
+            {uploadedDoc?.confirmed ? `${formatStr(p.docConfirmedTpl, { fileName: uploadedDoc.fileName })} ` : ''}
             {confirmItems.length > 0
-              ? `${confirmItems.length} item${confirmItems.length > 1 ? 's' : ''} need checking at your bank or official rules`
-              : 'No items waiting for confirmation'}
+              ? formatStr(p.reportConfirmSummaryTpl, { count: confirmItems.length })
+              : p.reportNoConfirmItems}
             {missingItems.length > 0
-              ? `, and ${missingItems.length} item${missingItems.length > 1 ? 's are' : ' is'} missing.`
+              ? formatStr(p.reportMissingSummaryTpl, { count: missingItems.length })
               : '.'}
           </p>
 
@@ -200,7 +201,7 @@ export function ReadinessReportView({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-on-surface text-xs font-semibold hover:bg-surface-container cursor-pointer ks-focus"
             >
               <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Print</span>
+              <span>{p.reportPrint}</span>
             </button>
           </div>
         </section>
@@ -209,7 +210,7 @@ export function ReadinessReportView({
         {readyItems.length > 0 && (
           <section className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
-              <h2 className="text-[17px] font-semibold text-on-surface">Ready</h2>
+              <h2 className="text-[17px] font-semibold text-on-surface">{p.reportGroupReady}</h2>
               <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container text-xs font-semibold tabular-nums">
                 {readyItems.length}
               </span>
@@ -222,7 +223,7 @@ export function ReadinessReportView({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="text-[15px] font-semibold text-on-surface">{item.title}</h3>
-                    <StatusBadge status="ready" compact />
+                    <StatusBadge status="ready" language={language} compact />
                   </div>
                   <p className="text-sm text-on-surface-variant leading-relaxed">{item.detail}</p>
                   <a
@@ -231,7 +232,7 @@ export function ReadinessReportView({
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-primary text-xs font-semibold hover:underline w-fit pt-1"
                   >
-                    <span>Official source: {item.sourceLabel}</span>
+                    <span>{p.officialSource}: {item.sourceLabel}</span>
                     <ExternalLink className="w-3 h-3" aria-hidden="true" />
                   </a>
                 </article>
@@ -244,7 +245,7 @@ export function ReadinessReportView({
         {confirmItems.length > 0 && (
           <section className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
-              <h2 className="text-[17px] font-semibold text-on-surface">Needs confirmation</h2>
+              <h2 className="text-[17px] font-semibold text-on-surface">{p.reportGroupConfirm}</h2>
               <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-xs font-semibold tabular-nums">
                 {confirmItems.length}
               </span>
@@ -259,7 +260,7 @@ export function ReadinessReportView({
                     <h3 className="text-[15px] font-semibold text-on-surface leading-snug">
                       {item.title}
                     </h3>
-                    <StatusBadge status="needs_confirmation" compact />
+                    <StatusBadge status="needs_confirmation" language={language} compact />
                   </div>
                   <p className="text-sm text-on-surface-variant leading-relaxed">{item.detail}</p>
                 </article>
@@ -272,7 +273,7 @@ export function ReadinessReportView({
         {missingItems.length > 0 && (
           <section className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
-              <h2 className="text-[17px] font-semibold text-on-surface">Missing</h2>
+              <h2 className="text-[17px] font-semibold text-on-surface">{p.reportGroupMissing}</h2>
               <span className="px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container text-xs font-semibold tabular-nums">
                 {missingItems.length}
               </span>
@@ -285,7 +286,7 @@ export function ReadinessReportView({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="text-[15px] font-semibold text-on-surface">{item.title}</h3>
-                    <StatusBadge status="missing" compact />
+                    <StatusBadge status="missing" language={language} compact />
                   </div>
                   <p className="text-sm text-on-surface-variant leading-relaxed">{item.detail}</p>
                 </article>
@@ -298,7 +299,7 @@ export function ReadinessReportView({
         {notCheckedItems.length > 0 && (
           <section className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
-              <h2 className="text-[17px] font-semibold text-on-surface">Not checked</h2>
+              <h2 className="text-[17px] font-semibold text-on-surface">{p.reportGroupNotChecked}</h2>
               <span className="px-2.5 py-0.5 rounded-full bg-surface-variant text-on-surface-variant text-xs font-semibold tabular-nums">
                 {notCheckedItems.length}
               </span>
@@ -311,7 +312,7 @@ export function ReadinessReportView({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="text-[15px] font-semibold text-on-surface">{item.title}</h3>
-                    <StatusBadge status="not_checked" compact />
+                    <StatusBadge status="not_checked" language={language} compact />
                   </div>
                   <p className="text-sm text-on-surface-variant leading-relaxed">{item.detail}</p>
                 </article>
@@ -340,14 +341,14 @@ export function ReadinessReportView({
               className="w-full py-2.5 px-4 rounded-[10px] bg-surface-low border border-outline-variant text-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-surface-container cursor-pointer ks-focus"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Run check again</span>
+              <span>{p.reportRunAgain}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('document')}
               className="w-full py-2.5 px-4 rounded-[10px] bg-surface-lowest border border-outline-variant text-on-surface text-xs font-semibold hover:bg-surface-low cursor-pointer ks-focus"
             >
-              Upload / review document
+              {p.reportUploadReview}
             </button>
             <button
               type="button"
@@ -355,7 +356,7 @@ export function ReadinessReportView({
               className="w-full py-2.5 px-4 rounded-[10px] bg-surface-lowest border border-outline-variant text-on-surface-variant text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-surface-low cursor-pointer ks-focus"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Clear session &amp; start new</span>
+              <span>{p.reportClearStartNew}</span>
             </button>
           </div>
         </section>
@@ -365,11 +366,11 @@ export function ReadinessReportView({
           <div className="flex items-center gap-2 text-primary">
             <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
             <h2 className="text-[15px] font-semibold text-on-surface">
-              Verify latest official rules
+              {p.reportVerifyTitle}
             </h2>
           </div>
           <p className="text-xs text-on-surface-variant leading-relaxed">
-            Run a live web check against official government portals for recent paperwork or eligibility updates.
+            {p.reportVerifySub}
           </p>
 
           <button
@@ -381,10 +382,10 @@ export function ReadinessReportView({
             {isVerifying ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                <span>Checking official sources...</span>
+                <span>{p.reportCheckingSources}</span>
               </>
             ) : (
-              <span>Check latest updates</span>
+              <span>{p.reportCheckUpdates}</span>
             )}
           </button>
 

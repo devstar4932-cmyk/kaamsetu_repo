@@ -1,8 +1,15 @@
 import type { LanguageOption } from '../types';
 import { TRANSLATIONS, type UIStrings } from './translations';
+import {
+  PAGE_TRANSLATIONS,
+  getPageStrings,
+  formatStr,
+  isRtlLanguage,
+  type PageStrings,
+} from './pageTranslations';
 
-export type { UIStrings };
-export { TRANSLATIONS };
+export type { UIStrings, PageStrings };
+export { TRANSLATIONS, PAGE_TRANSLATIONS, getPageStrings, formatStr, isRtlLanguage };
 
 export const INDIAN_LANGUAGES: LanguageOption[] = [
   { code: 'en', label: 'English', nativeLabel: 'English', bcp47: 'en-IN' },

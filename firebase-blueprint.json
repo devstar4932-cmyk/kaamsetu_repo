@@ -213,6 +213,79 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SyncMetadata": {
+      "title": "SyncMetadata",
+      "description": "Sentinel and nightly sync telemetry for the Firestore scheme catalog (prevents duplicate seeding and records midnight Gemini delta sync runs).",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "schemeCount": { "type": "integer" },
+        "lastAddedCount": { "type": "integer" },
+        "lastSyncMode": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "schemeCount", "lastAddedCount", "lastSyncMode", "ownerId", "updatedAt"]
+    },
+    "SchemeVector": {
+      "title": "SchemeVector",
+      "description": "Compact normalized semantic vector embedding and minimal RAG chunk stored per scheme for zero-token local search and low-token Gemini RAG.",
+      "type": "object",
+      "properties": {
+        "schemeId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "vectorModel": {
+          "type": "string",
+          "enum": ["local-tfidf-256", "gemini-embedding-2-768"]
+        },
+        "dims": {
+          "type": "integer"
+        },
+        "vector": {
+          "type": "array",
+          "description": "Unit-normalized dense float vector (256 dims for zero-token local TF-IDF/n-gram or 768 dims for gemini-embedding-2)."
+        },
+        "compactChunk": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 700
+        },
+        "contentHash": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+$"
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schemeId",
+        "vectorModel",
+        "dims",
+        "vector",
+        "compactChunk",
+        "contentHash",
+        "isPublished",
+        "ownerId",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -222,7 +295,15 @@
     },
     "/schemes/{schemeId}": {
       "schema": { "$ref": "#/entities/SchemeCatalogItem" },
-      "description": "Dynamic Central, State, and UT government scheme catalog stored in Cloud Firestore. Supports seeding the 43 canonical schemes and live AI-grounded discovery/syncing of new schemes."
+      "description": "Single source of truth for Central, State, and UT government schemes stored in Cloud Firestore."
+    },
+    "/scheme_vectors/{schemeId}": {
+      "schema": { "$ref": "#/entities/SchemeVector" },
+      "description": "Compact unit-normalized vector embeddings and minimal RAG chunks per scheme for zero-token semantic retrieval and duplicate filtering."
+    },
+    "/sync_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/SyncMetadata" },
+      "description": "One-time seed sentinel and midnight scheduled sync status metadata."
     }
   }
 }

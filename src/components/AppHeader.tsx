@@ -1,6 +1,6 @@
 import { Landmark, Languages, ArrowLeft, RotateCcw, Menu, X, LogIn, LogOut } from 'lucide-react';
 import { useState } from 'react';
-import { INDIAN_LANGUAGES, getStrings } from '../data/languages';
+import { INDIAN_LANGUAGES, getPageStrings, getStrings } from '../data/languages';
 import type { AppView } from '../types';
 import { ProgressRail } from './ProgressRail';
 
@@ -29,6 +29,7 @@ export function AppHeader({
 }: AppHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const t = getStrings(language);
+  const p = getPageStrings(language);
 
   const isFlowView =
     currentView === 'intake' ||
@@ -45,14 +46,14 @@ export function AppHeader({
   ];
 
   const flowSubtitle: Record<string, string> = {
-    intake: `${activeSchemeShort} · Step-by-step intake`,
-    document: `${activeSchemeShort} · Transient OCR review`,
-    report: `${activeSchemeShort} · Verified Dec 2026`,
+    intake: `${activeSchemeShort} · ${p.stepByStepIntake}`,
+    document: `${activeSchemeShort} · ${p.ocrReviewSub}`,
+    report: `${activeSchemeShort} · ${p.verifiedLabel}`,
     workspace: t.tagline,
   };
 
   const flowTitle: Record<string, string> = {
-    intake: 'Guided Clarification Flow',
+    intake: p.guidedFlowTitle,
     document: t.docHeaderTitle,
     report: t.reportTitle,
     workspace: 'KaamSetu',
@@ -76,7 +77,7 @@ export function AppHeader({
             <button
               type="button"
               onClick={() => onNavigate('home')}
-              aria-label="Back to home"
+              aria-label={p.backToHome}
               className="inline-flex items-center justify-center w-9 h-9 rounded-[10px] bg-surface-lowest border border-outline-variant text-on-surface hover:bg-surface-low transition-colors shrink-0 cursor-pointer ks-focus"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -160,7 +161,7 @@ export function AppHeader({
             >
               <LogOut className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
               <span className="max-w-[80px] truncate">
-                {authUser.displayName?.split(' ')[0] || 'Synced'}
+                {authUser.displayName?.split(' ')[0] || p.syncedLabel}
               </span>
             </button>
           ) : (
@@ -171,7 +172,7 @@ export function AppHeader({
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-primary text-xs font-semibold hover:bg-surface-container transition-colors whitespace-nowrap shrink-0 cursor-pointer ks-focus"
             >
               <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Save</span>
+              <span>{p.saveBtn}</span>
             </button>
           )}
 
@@ -181,7 +182,7 @@ export function AppHeader({
             className="hidden sm:inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors whitespace-nowrap shrink-0 cursor-pointer ks-focus"
           >
             {isFlowView && <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
-            <span>{isFlowView ? 'New check' : t.startNewCheck}</span>
+            <span>{isFlowView ? p.newCheckShort : t.startNewCheck}</span>
           </button>
 
           <button

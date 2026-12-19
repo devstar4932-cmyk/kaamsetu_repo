@@ -13,7 +13,7 @@ import {
   Square,
 } from 'lucide-react';
 import { detectSensitiveNumbers } from '../data/schemes';
-import { getLanguageOption, getStrings } from '../data/languages';
+import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
 import {
   isMediaRecorderSupported,
   startAudioRecording,
@@ -70,6 +70,7 @@ export function PreparationWorkspaceView({
   const recorderRef = useRef<ActiveAudioRecording | null>(null);
 
   const t = getStrings(language);
+  const p = getPageStrings(language);
   const langOpt = getLanguageOption(language);
 
   const visibleSchemes =
@@ -198,7 +199,7 @@ export function PreparationWorkspaceView({
           <div className="bg-surface-lowest border border-outline-variant rounded-[20px] p-4 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-on-surface">
-                Active scheme &amp; jurisdiction
+                {p.wsActiveSchemeLabel}
               </span>
               <div
                 role="group"
@@ -207,9 +208,9 @@ export function PreparationWorkspaceView({
               >
                 {(
                   [
-                    ['all', 'All Schemes'],
-                    ['central', 'Central Govt'],
-                    ['state', 'State Govt'],
+                    ['all', p.allSchemes],
+                    ['central', p.centralGovt],
+                    ['state', p.stateGovt],
                   ] as Array<[GovLevel, string]>
                 ).map(([lvl, label]) => (
                   <button
@@ -249,21 +250,21 @@ export function PreparationWorkspaceView({
               onClick={() => sendMessage(`Which documents do I need for ${activeScheme.name}?`)}
               className="px-3.5 py-1.5 rounded-full bg-surface-lowest border border-outline-variant text-primary text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer"
             >
-              What documents do I need?
+              {p.wsPromptDocs}
             </button>
             <button
               type="button"
               onClick={() => sendMessage(`How do I check if my bank account is Aadhaar-seeded for DBT?`)}
               className="px-3.5 py-1.5 rounded-full bg-surface-lowest border border-outline-variant text-on-surface text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer"
             >
-              Check bank DBT seeding
+              {p.wsPromptDbt}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('intake')}
               className="px-3.5 py-1.5 rounded-full bg-surface-lowest border border-outline-variant text-on-surface text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer"
             >
-              Start guided Q&amp;A
+              {p.wsPromptGuided}
             </button>
           </div>
         </section>
@@ -274,7 +275,7 @@ export function PreparationWorkspaceView({
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
               <h2 className="text-[16px] font-semibold text-on-surface">
-                {activeScheme.shortName} preparation guidance
+                {formatStr(p.wsGuidanceTitleTpl, { scheme: activeScheme.shortName })}
               </h2>
             </div>
             <span className="font-mono text-[11px] font-medium text-on-surface-variant shrink-0">
@@ -282,7 +283,7 @@ export function PreparationWorkspaceView({
             </span>
           </div>
           <p className="text-sm text-on-surface-variant leading-relaxed">
-            {activeScheme.summary} {activeScheme.benefitLine}. This assistant checks preparation only — not official eligibility.
+            {activeScheme.summary} {activeScheme.benefitLine}. {p.wsGuidanceNote}
           </p>
         </article>
 
@@ -293,12 +294,12 @@ export function PreparationWorkspaceView({
               <ClipboardCheck className="w-5 h-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
               <div className="flex flex-col">
                 <h2 className="text-[16px] font-semibold text-on-surface">
-                  Confirm extracted details
+                  {p.wsConfirmDetailsTitle}
                 </h2>
                 <p className="text-xs text-on-surface-variant">
                   {uploadedDoc
-                    ? `${uploadedDoc.fileName} · ${uploadedDoc.fileSize} · Processed transiently`
-                    : `Upload your ${activeScheme.documentHint} or load a sample`}
+                    ? `${uploadedDoc.fileName} · ${uploadedDoc.fileSize}`
+                    : activeScheme.documentHint}
                 </p>
               </div>
             </div>
@@ -308,7 +309,7 @@ export function PreparationWorkspaceView({
                 onClick={onDiscardDoc}
                 className="text-xs font-semibold text-error hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Discard
+                {p.discardLabel}
               </button>
             )}
           </header>
@@ -346,14 +347,14 @@ export function PreparationWorkspaceView({
           ) : (
             <div className="bg-surface-low border border-dashed border-outline-variant rounded-[12px] p-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-on-surface-variant">
-                No document attached in this session yet. Files are never permanently stored.
+                {p.wsNoDocNote}
               </p>
               <button
                 type="button"
                 onClick={onLoadSampleDoc}
                 className="text-xs font-semibold text-primary hover:underline cursor-pointer"
               >
-                Load sample extract
+                {p.wsLoadSample}
               </button>
             </div>
           )}
@@ -365,7 +366,7 @@ export function PreparationWorkspaceView({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-surface-lowest text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer ks-focus"
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{uploadedDoc ? 'Review full document' : 'Upload PDF or photo'}</span>
+              <span>{uploadedDoc ? p.wsReviewFullDoc : p.wsUploadPdfPhoto}</span>
             </button>
             <button
               type="button"
@@ -407,7 +408,7 @@ export function PreparationWorkspaceView({
               <div className="flex justify-start">
                 <div className="bg-surface-lowest border border-outline-variant rounded-[16px] px-4 py-3 text-sm text-on-surface-variant inline-flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                  <span>Checking guidance in {langOpt.label}...</span>
+                  <span>{formatStr(p.wsCheckingInTpl, { lang: langOpt.label })}</span>
                 </div>
               </div>
             )}
@@ -473,12 +474,12 @@ export function PreparationWorkspaceView({
               }}
               placeholder={
                 isRecording
-                  ? 'Recording... tap stop button to send'
+                  ? p.wsRecordingStop
                   : isTranscribing
-                    ? `Transcribing in ${langOpt.label}...`
+                    ? formatStr(p.voiceTranscribingTpl, { lang: langOpt.label })
                     : t.composerPlaceholder
               }
-              aria-label="Ask a follow-up question"
+              aria-label={t.composerPlaceholder}
               className="flex-1 min-w-0 px-3.5 py-2.5 rounded-[10px] bg-surface-low border border-outline-variant text-sm text-on-surface placeholder:text-on-surface-variant focus:bg-surface-lowest focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
             />
             <button
@@ -486,7 +487,7 @@ export function PreparationWorkspaceView({
               disabled={isSending || isTranscribing || !composerText.trim()}
               className="inline-flex items-center justify-center gap-1.5 px-4 h-10 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-50 shrink-0 cursor-pointer ks-focus"
             >
-              <span>Send</span>
+              <span>{p.sendLabel}</span>
               <Send className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </form>
@@ -501,7 +502,7 @@ export function PreparationWorkspaceView({
               {t.checklistHeading}
             </h2>
             <span className="px-2.5 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums whitespace-nowrap shrink-0">
-              {readyCount} / {evaluatedChecklist.length} Ready
+              {formatStr(p.wsReadyBadgeTpl, { ready: readyCount, total: evaluatedChecklist.length })}
             </span>
           </div>
 
@@ -515,7 +516,7 @@ export function PreparationWorkspaceView({
                   <h3 className="text-sm font-semibold text-on-surface leading-snug">
                     {item.title}
                   </h3>
-                  <StatusBadge status={item.status} compact />
+                  <StatusBadge status={item.status} language={language} compact />
                 </div>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   {item.detail}
@@ -531,11 +532,11 @@ export function PreparationWorkspaceView({
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-primary text-xs font-semibold hover:underline"
             >
-              <span>Official source: {activeScheme.portalLabel}</span>
+              <span>{p.officialSource}: {activeScheme.portalLabel}</span>
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
             <span className="text-[11px] font-medium text-on-surface-variant">
-              Verified {activeScheme.verifiedDate}
+              {p.verifiedLabel}
             </span>
           </div>
         </section>

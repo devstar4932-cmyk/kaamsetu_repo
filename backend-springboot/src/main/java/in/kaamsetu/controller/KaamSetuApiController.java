@@ -3,13 +3,18 @@ package in.kaamsetu.controller;
 import in.kaamsetu.service.DocumentStorageService;
 import in.kaamsetu.service.GeminiService;
 import in.kaamsetu.service.SchemeCatalogService;
+import in.kaamsetu.service.SchemeSyncScheduler;
+import in.kaamsetu.service.SchemeVectorService;
 import in.kaamsetu.service.SessionPersistenceService;
 import in.kaamsetu.service.VoiceSessionTokenService;
 import jakarta.servlet.http.HttpSession;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,21 +37,30 @@ public class KaamSetuApiController {
 
   private final GeminiService geminiService;
   private final SchemeCatalogService schemeCatalogService;
+  private final SchemeSyncScheduler schemeSyncScheduler;
+  private final SchemeVectorService schemeVectorService;
   private final VoiceSessionTokenService voiceTokenService;
   private final SessionPersistenceService sessionPersistenceService;
   private final DocumentStorageService documentStorageService;
+  private final String syncJobSecret;
 
   public KaamSetuApiController(
       GeminiService geminiService,
       SchemeCatalogService schemeCatalogService,
+      SchemeSyncScheduler schemeSyncScheduler,
+      SchemeVectorService schemeVectorService,
       VoiceSessionTokenService voiceTokenService,
       SessionPersistenceService sessionPersistenceService,
-      DocumentStorageService documentStorageService) {
+      DocumentStorageService documentStorageService,
+      @Value("${kaamsetu.sync.job-secret:}") String syncJobSecret) {
     this.geminiService = geminiService;
     this.schemeCatalogService = schemeCatalogService;
+    this.schemeSyncScheduler = schemeSyncScheduler;
+    this.schemeVectorService = schemeVectorService;
     this.voiceTokenService = voiceTokenService;
     this.sessionPersistenceService = sessionPersistenceService;
     this.documentStorageService = documentStorageService;
+    this.syncJobSecret = syncJobSecret == null ? "" : syncJobSecret.trim();
   }
 
   @GetMapping("/health")
@@ -99,8 +113,34 @@ public class KaamSetuApiController {
     Map<String, Object> scheme = (Map<String, Object>) discovered.get("scheme");
     if (scheme != null) {
       schemeCatalogService.upsertScheme(scheme, userId);
+      schemeVectorService.upsertScheme(scheme);
     }
     return discovered;
+  }
+
+  @GetMapping("/vectors/stats")
+  public Map<String, Object> vectorStats() {
+    return schemeVectorService.stats();
+  }
+
+  @GetMapping("/vectors/search")
+  public Map<String, Object> vectorSearch(
+      @RequestParam(defaultValue = "") String q,
+      @RequestParam(defaultValue = "6") int topK) {
+    int safeK = Math.max(1, Math.min(20, topK));
+    List<Map<String, Object>> hits = schemeVectorService.search(q, safeK).stream()
+        .map(h -> Map.<String, Object>of(
+            "scheme", h.entry().scheme(),
+            "score", Math.round(h.score() * 1000.0) / 1000.0,
+            "compactChunk", h.entry().compactChunk()))
+        .toList();
+    return Map.of("query", q, "count", hits.size(), "hits", hits, "tokensUsed", 0, "engine", "local-tfidf-256");
+  }
+
+  @PostMapping("/vectors/build")
+  public Map<String, Object> vectorBuild() {
+    int rebuilt = schemeVectorService.rebuildFromCatalog();
+    return Map.of("mode", "local", "localUpdated", rebuilt, "tokensUsed", 0, "stats", schemeVectorService.stats());
   }
 
   @PostMapping("/schemes/sync")
@@ -112,6 +152,29 @@ public class KaamSetuApiController {
         "syncedCount", synced,
         "totalSchemes", schemeCatalogService.count(),
         "storage", schemeCatalogService.storageMode());
+  }
+
+  public record NightlySyncJobRequest(List<String> existingIds, Integer maxNew, String trigger) {}
+
+  @PostMapping("/jobs/sync-schemes")
+  public Map<String, Object> runSyncSchemesJob(
+      @RequestHeader(value = "X-Sync-Secret", required = false) String providedSecret,
+      @RequestBody(required = false) NightlySyncJobRequest body) {
+    String trigger = (body != null && body.trigger() != null && !body.trigger().isBlank())
+        ? body.trigger().trim()
+        : "api-job-trigger";
+    String trimmedProvided = providedSecret == null ? "" : providedSecret.trim();
+    if (!syncJobSecret.isEmpty() && ("cron".equals(trigger) || !trimmedProvided.isEmpty())) {
+      boolean match = MessageDigest.isEqual(
+          syncJobSecret.getBytes(StandardCharsets.UTF_8),
+          trimmedProvided.getBytes(StandardCharsets.UTF_8));
+      if (!match) {
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid X-Sync-Secret header.");
+      }
+    }
+    int maxNew = body != null && body.maxNew() != null ? body.maxNew() : 3;
+    List<String> existingIds = body != null ? body.existingIds() : null;
+    return schemeSyncScheduler.runNightlyDeltaSync(existingIds, maxNew, trigger);
   }
 
   // ---- Real-Time Voice Ephemeral Token Minting (Spring Session + HMAC) ----
@@ -200,6 +263,17 @@ public class KaamSetuApiController {
     if (body == null || body.question() == null || body.question().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please provide a question.");
     }
+    Map<String, Object> resolved = schemeVectorService.resolveQuestion(
+        body.question(), body.languageName(), body.schemeName());
+    if (Boolean.TRUE.equals(resolved.get("answeredDirectly"))) {
+      Map<String, Object> direct = new LinkedHashMap<>();
+      direct.put("answer", resolved.get("answer"));
+      direct.put("followUps", resolved.getOrDefault("followUps", List.of()));
+      direct.put("privacyWarning", null);
+      direct.put("source", "vector-db");
+      direct.put("tokensUsed", 0);
+      return direct;
+    }
     return geminiService.voiceAsk(
         body.question(),
         body.languageName(),
@@ -220,6 +294,16 @@ public class KaamSetuApiController {
   public Map<String, Object> chat(@RequestBody ChatRequest body) {
     if (body == null || body.message() == null || body.message().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message cannot be empty.");
+    }
+    Map<String, Object> resolved = schemeVectorService.resolveQuestion(
+        body.message(), body.languageName(), body.schemeName());
+    if (Boolean.TRUE.equals(resolved.get("answeredDirectly"))) {
+      Map<String, Object> direct = new LinkedHashMap<>();
+      direct.put("answer", resolved.get("answer"));
+      direct.put("privacyWarning", null);
+      direct.put("source", "vector-db");
+      direct.put("tokensUsed", 0);
+      return direct;
     }
     return geminiService.chat(
         body.message(),

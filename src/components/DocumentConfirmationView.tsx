@@ -10,7 +10,7 @@ import {
   AlertTriangle,
   Sparkles,
 } from 'lucide-react';
-import { getLanguageOption, getStrings } from '../data/languages';
+import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
 import { speakText, stopSpeaking } from '../utils/speech';
 import type { AppView, SchemeDefinition, UploadedDocumentState } from '../types';
 
@@ -42,6 +42,7 @@ export function DocumentConfirmationView({
   const [isDragging, setIsDragging] = useState(false);
 
   const t = getStrings(language);
+  const p = getPageStrings(language);
   const langOpt = getLanguageOption(language);
 
   const processFile = async (file: File) => {
@@ -199,7 +200,7 @@ export function DocumentConfirmationView({
                     {uploadedDoc.excerptTitle}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-semibold tabular-nums">
-                    {uploadedDoc.fields.length} fields read
+                    {formatStr(p.docFieldsReadTpl, { count: uploadedDoc.fields.length })}
                   </span>
                 </div>
                 <div className="text-xs text-on-surface leading-relaxed flex flex-col gap-0.5">
@@ -217,7 +218,7 @@ export function DocumentConfirmationView({
                   className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[10px] bg-surface-lowest text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer ks-focus"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Replace file</span>
+                  <span>{p.docReplaceFile}</span>
                 </button>
                 <button
                   type="button"
@@ -229,7 +230,7 @@ export function DocumentConfirmationView({
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[10px] bg-surface-lowest text-error border border-outline-variant text-xs font-semibold hover:bg-error-container/30 transition-colors cursor-pointer ks-focus"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Discard</span>
+                  <span>{p.discardLabel}</span>
                 </button>
               </div>
             </>
@@ -244,10 +245,10 @@ export function DocumentConfirmationView({
               </div>
               <div className="flex flex-col gap-1">
                 <h2 className="text-[16px] font-semibold text-on-surface">
-                  {isExtracting ? 'Reading your document transiently...' : `Upload ${activeScheme.shortName} document`}
+                  {isExtracting ? p.docUploadReading : formatStr(p.docUploadTitleTpl, { scheme: activeScheme.shortName })}
                 </h2>
                 <p className="text-xs text-on-surface-variant max-w-xs leading-relaxed">
-                  Drop a PDF, JPG, or PNG (e.g. {activeScheme.documentHint}). Processed in memory only and never saved permanently.
+                  {formatStr(p.docUploadHintTpl, { hint: activeScheme.documentHint })}
                 </p>
               </div>
 
@@ -258,7 +259,7 @@ export function DocumentConfirmationView({
                   onClick={() => fileInputRef.current?.click()}
                   className="w-full px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-50 transition-colors cursor-pointer ks-focus"
                 >
-                  Choose PDF or photo
+                  {p.docChooseFile}
                 </button>
                 <button
                   type="button"
@@ -267,7 +268,7 @@ export function DocumentConfirmationView({
                   className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-surface-low text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-container transition-colors cursor-pointer ks-focus"
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Try with sample {activeScheme.sampleDoc.fileName}</span>
+                  <span>{formatStr(p.docTrySampleTpl, { file: activeScheme.sampleDoc.fileName })}</span>
                 </button>
               </div>
             </div>
@@ -290,7 +291,7 @@ export function DocumentConfirmationView({
               {t.docFormHeading}
             </h1>
             <p className="text-sm text-on-surface-variant">
-              Fix any detail below if something looks wrong before we build your readiness report.
+              {p.docFixSub}
             </p>
           </div>
           {uploadedDoc && (
@@ -303,18 +304,18 @@ export function DocumentConfirmationView({
                 {isSpeaking ? (
                   <>
                     <Square className="w-3 h-3" aria-hidden="true" />
-                    <span>Stop</span>
+                    <span>{p.stopLabel}</span>
                   </>
                 ) : (
                   <>
                     <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Listen</span>
+                    <span>{p.listenLabel}</span>
                   </>
                 )}
               </button>
               {needsCheckCount > 0 && (
                 <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-xs font-semibold tabular-nums">
-                  {needsCheckCount} check
+                  {formatStr(p.docCheckBadgeTpl, { count: needsCheckCount })}
                 </span>
               )}
             </div>
@@ -362,8 +363,8 @@ export function DocumentConfirmationView({
                         }`}
                       >
                         {flagged
-                          ? `Confidence ${field.confidence.toFixed(2)} · Needs check`
-                          : `Very sure · ${field.pageRef}`}
+                          ? formatStr(p.docNeedsCheckBadgeTpl, { score: field.confidence.toFixed(2) })
+                          : formatStr(p.docVerySureTpl, { page: field.pageRef })}
                       </span>
                     </div>
 
@@ -398,17 +399,17 @@ export function DocumentConfirmationView({
                 className="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary"
               />
               <span className="text-sm text-on-surface leading-relaxed">
-                I confirm these extracted details match my document and understand KaamSetu provides preparation guidance only.
+                {p.docConfirmCheckbox}
               </span>
             </label>
           </>
         ) : (
           <div className="bg-surface-low border border-outline-variant rounded-[16px] p-6 flex flex-col gap-2">
             <h2 className="text-[15px] font-semibold text-on-surface">
-              Waiting for a document
+              {p.docWaitingTitle}
             </h2>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Upload your {activeScheme.documentHint} on the left — or load the sample extract to review how KaamSetu highlights fields that need human confirmation.
+              {formatStr(p.docWaitingSubTpl, { hint: activeScheme.documentHint })}
             </p>
           </div>
         )}
@@ -419,7 +420,7 @@ export function DocumentConfirmationView({
             onClick={() => onNavigate('workspace')}
             className="px-5 py-2.5 rounded-[10px] bg-surface-lowest text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer ks-focus"
           >
-            Back to workspace
+            {p.docBackWorkspace}
           </button>
           <button
             type="button"

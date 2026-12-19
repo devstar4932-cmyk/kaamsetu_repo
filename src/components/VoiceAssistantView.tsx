@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Mic, Volume2, Square, Send, Loader2, AlertTriangle, Radio } from 'lucide-react';
 import { detectSensitiveNumbers } from '../data/schemes';
-import { getLanguageOption, getStrings } from '../data/languages';
+import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
 import { speakText, stopSpeaking } from '../utils/speech';
 import {
   isMediaRecorderSupported,
@@ -40,6 +40,7 @@ export function VoiceAssistantView({
   onNavigate,
 }: VoiceAssistantViewProps) {
   const t = getStrings(language);
+  const p = getPageStrings(language);
   const langOpt = getLanguageOption(language);
 
   const [voiceMode, setVoiceMode] = useState<'record' | 'live'>('record');
@@ -51,20 +52,25 @@ export function VoiceAssistantView({
   const [isThinking, setIsThinking] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isAudioLoading, setIsAudioLoading] = useState(false);
-  const [transcript, setTranscript] = useState(
-    `What papers are missing for ${activeScheme.shortName}, and is my primary document ready?`
+  const [hasCustomConversation, setHasCustomConversation] = useState(false);
+  const [transcript, setTranscript] = useState(() =>
+    formatStr(p.voiceDefaultTranscriptTpl, { scheme: activeScheme.shortName })
   );
-  const [answer, setAnswer] = useState(
-    `Based on your current session for ${activeScheme.name}, review the status cards below. Tap the mic to record in ${langOpt.label} or switch to Live Voice for a real-time conversation.`
+  const [answer, setAnswer] = useState(() =>
+    formatStr(p.voiceDefaultAnswerTpl, { scheme: activeScheme.name, lang: langOpt.label })
   );
-  const [followUps, setFollowUps] = useState<string[]>([
-    'Which Central or State schemes can a farmer get?',
-    'What papers are needed for Majhi Ladki Bahin?',
-    'How do I check if my bank is linked with Aadhaar?',
-  ]);
+  const [followUps, setFollowUps] = useState<string[]>([p.voiceQuick1, p.voiceQuick2, p.voiceQuick3]);
   const [typedInput, setTypedInput] = useState('');
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [privacyWarning, setPrivacyWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!hasCustomConversation) {
+      setTranscript(formatStr(p.voiceDefaultTranscriptTpl, { scheme: activeScheme.shortName }));
+      setAnswer(formatStr(p.voiceDefaultAnswerTpl, { scheme: activeScheme.name, lang: langOpt.label }));
+      setFollowUps([p.voiceQuick1, p.voiceQuick2, p.voiceQuick3]);
+    }
+  }, [language, activeScheme.id, activeScheme.name, activeScheme.shortName, langOpt.label, p, hasCustomConversation]);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const activeRecordingRef = useRef<ActiveAudioRecording | null>(null);
@@ -101,6 +107,7 @@ export function VoiceAssistantView({
 
     setPrivacyWarning(null);
     setVoiceNotice(null);
+    setHasCustomConversation(true);
     setTranscript(clean);
     setIsThinking(true);
 
@@ -394,7 +401,7 @@ export function VoiceAssistantView({
                 : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
-            Record &amp; Ask
+            {p.voiceRecordAsk}
           </button>
           <button
             type="button"
@@ -406,7 +413,7 @@ export function VoiceAssistantView({
             }`}
           >
             <Radio className="w-3 h-3" aria-hidden="true" />
-            <span>Live Voice</span>
+            <span>{p.voiceLiveVoice}</span>
           </button>
         </div>
 
@@ -449,15 +456,15 @@ export function VoiceAssistantView({
         <div className="flex flex-col gap-1">
           <h1 className="font-headline text-[22px] font-semibold text-on-surface">
             {liveConnecting
-              ? 'Connecting Live Voice...'
+              ? p.voiceConnecting
               : liveConnected
-                ? `Live in ${langOpt.label} — tap to end`
+                ? formatStr(p.voiceLiveActiveTpl, { lang: langOpt.label })
                 : isTranscribing
-                  ? `Transcribing ${langOpt.label}...`
+                  ? formatStr(p.voiceTranscribingTpl, { lang: langOpt.label })
                   : isListening
-                    ? `Recording (${formattedTime}) — tap to send`
+                    ? formatStr(p.voiceRecordingTpl, { time: formattedTime })
                     : voiceMode === 'live'
-                      ? 'Start real-time Live Voice'
+                      ? p.voiceStartLive
                       : t.voiceHeading}
           </h1>
           <p className="text-sm text-on-surface-variant leading-relaxed">
@@ -481,14 +488,14 @@ export function VoiceAssistantView({
             type="text"
             value={typedInput}
             onChange={(e) => setTypedInput(e.target.value)}
-            placeholder={`Or type in ${langOpt.label}...`}
-            aria-label="Type your question"
+            placeholder={formatStr(p.voiceTypePlaceholderTpl, { lang: langOpt.label })}
+            aria-label={formatStr(p.voiceTypePlaceholderTpl, { lang: langOpt.label })}
             className="flex-1 min-w-0 px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-xs text-on-surface placeholder:text-on-surface-variant focus:bg-surface-lowest focus:border-primary focus:outline-none"
           />
           <button
             type="submit"
             disabled={isThinking || isTranscribing || !typedInput.trim()}
-            aria-label="Send question"
+            aria-label={p.sendLabel}
             className="w-9 h-9 rounded-[10px] bg-primary text-on-primary flex items-center justify-center hover:bg-primary-container disabled:opacity-50 shrink-0 cursor-pointer"
           >
             <Send className="w-4 h-4" aria-hidden="true" />
@@ -496,13 +503,13 @@ export function VoiceAssistantView({
         </form>
 
         <div className="w-full bg-surface-low border border-outline-variant rounded-[14px] p-4 text-left flex flex-col gap-1">
-          <span className="text-xs font-semibold text-primary">You asked:</span>
+          <span className="text-xs font-semibold text-primary">{p.voiceYouAsked}</span>
           <p className="text-sm text-on-surface leading-relaxed">&ldquo;{transcript}&rdquo;</p>
         </div>
 
         <div className="w-full flex flex-col gap-2 text-left">
           <span className="text-xs font-semibold text-on-surface">
-            Or tap a common question:
+            {p.voiceCommonTitle}
           </span>
           {followUps.map((q) => (
             <button
@@ -525,7 +532,7 @@ export function VoiceAssistantView({
               {activeScheme.name} · {activeScheme.stateLabel}
             </span>
             <h2 className="font-headline text-[22px] font-semibold text-on-surface">
-              Voice Answer &amp; Paper Status
+              {p.voiceAnswerTitle}
             </h2>
           </div>
           <button
@@ -536,12 +543,12 @@ export function VoiceAssistantView({
             {isAudioLoading ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                <span>Preparing audio...</span>
+                <span>{p.voicePreparingAudio}</span>
               </>
             ) : isSpeaking ? (
               <>
                 <Square className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Stop</span>
+                <span>{p.stopLabel}</span>
               </>
             ) : (
               <>
@@ -570,8 +577,8 @@ export function VoiceAssistantView({
             <Loader2 className="w-4 h-4 animate-spin text-primary" />
             <span>
               {isTranscribing
-                ? `Transcribing your voice in ${langOpt.label}...`
-                : `Preparing answer in ${langOpt.label}...`}
+                ? formatStr(p.voiceTranscribingTpl, { lang: langOpt.label })
+                : formatStr(p.wsCheckingInTpl, { lang: langOpt.label })}
             </span>
           </div>
         ) : (
@@ -593,7 +600,7 @@ export function VoiceAssistantView({
                   {item.detail}
                 </span>
               </div>
-              <StatusBadge status={item.status} compact />
+              <StatusBadge status={item.status} language={language} compact />
             </div>
           ))}
         </div>
@@ -604,14 +611,14 @@ export function VoiceAssistantView({
             onClick={() => onNavigate('document')}
             className="px-5 py-2.5 rounded-[10px] bg-surface-lowest text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer ks-focus"
           >
-            Upload paper photo
+            {p.voiceUploadPhoto}
           </button>
           <button
             type="button"
             onClick={() => onNavigate('report')}
             className="px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
           >
-            Open full readiness report
+            {p.voiceOpenReport}
           </button>
         </div>
       </section>
