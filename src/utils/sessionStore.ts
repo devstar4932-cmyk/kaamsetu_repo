@@ -102,49 +102,59 @@ export async function saveUserSessionToFirestore(record: PersistedSessionRecord)
       ? 'ready_to_submit'
       : 'in_progress';
 
+  let existingSnap;
   try {
-    const existingSnap = await getDoc(ref);
-    if (existingSnap.exists()) {
-      const existingStatus = existingSnap.data()?.status;
-      if (existingStatus === 'ready_to_submit') {
-        // Terminal state in firestore.rules: preserve immutable completed snapshot
-        return;
-      }
-      const updatePayload: Record<string, unknown> = {
-        schemeName: safeSchemeName,
-        language: safeLang,
-        answers: safeAnswers,
-        docConfirmed: Boolean(record.docConfirmed),
-        readyCount: safeReady,
-        totalCount: safeTotal,
-        status,
-        updatedAt: serverTimestamp(),
-      };
-      if (safeSummary) {
-        updatePayload.docSummary = safeSummary;
-      }
-      await updateDoc(ref, updatePayload);
-    } else {
-      const createPayload: Record<string, unknown> = {
-        ownerId: user.uid,
-        schemeId: record.schemeId,
-        schemeName: safeSchemeName,
-        language: safeLang,
-        answers: safeAnswers,
-        docConfirmed: Boolean(record.docConfirmed),
-        readyCount: safeReady,
-        totalCount: safeTotal,
-        status,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      if (safeSummary) {
-        createPayload.docSummary = safeSummary;
-      }
-      await setDoc(ref, createPayload);
-    }
+    existingSnap = await getDoc(ref);
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, docPath);
+    handleFirestoreError(error, OperationType.GET, docPath);
+  }
+
+  if (existingSnap.exists()) {
+    const existingStatus = existingSnap.data()?.status;
+    if (existingStatus === 'ready_to_submit') {
+      // Terminal state in firestore.rules: preserve immutable completed snapshot
+      return;
+    }
+    const updatePayload: Record<string, unknown> = {
+      schemeName: safeSchemeName,
+      language: safeLang,
+      answers: safeAnswers,
+      docConfirmed: Boolean(record.docConfirmed),
+      readyCount: safeReady,
+      totalCount: safeTotal,
+      status,
+      updatedAt: serverTimestamp(),
+    };
+    if (safeSummary) {
+      updatePayload.docSummary = safeSummary;
+    }
+    try {
+      await updateDoc(ref, updatePayload);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, docPath);
+    }
+  } else {
+    const createPayload: Record<string, unknown> = {
+      ownerId: user.uid,
+      schemeId: record.schemeId,
+      schemeName: safeSchemeName,
+      language: safeLang,
+      answers: safeAnswers,
+      docConfirmed: Boolean(record.docConfirmed),
+      readyCount: safeReady,
+      totalCount: safeTotal,
+      status,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (safeSummary) {
+      createPayload.docSummary = safeSummary;
+    }
+    try {
+      await setDoc(ref, createPayload);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, docPath);
+    }
   }
 }
 

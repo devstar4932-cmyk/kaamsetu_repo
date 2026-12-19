@@ -145,18 +145,32 @@ async function startServer() {
   const rawSpringUrl = (process.env.SPRING_BOOT_URL || '').trim().replace(/\/+$/, '');
   const springBootBase = /^https?:\/\/[^/]+/.test(rawSpringUrl) ? rawSpringUrl : '';
 
+  app.get('/healthz', (_req: Request, res: Response) => {
+    res.json({ ok: true, service: 'kaamsetu-frontend', proxyTarget: springBootBase || 'embedded' });
+  });
+
   if (springBootBase) {
     app.use('/api', async (req: Request, res: Response) => {
       try {
         const targetUrl = `${springBootBase}${req.originalUrl}`;
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (req.headers.cookie) headers.cookie = req.headers.cookie;
+        if (req.headers.authorization) headers.authorization = req.headers.authorization;
+        const uidHeader = req.headers['x-kaamsetu-uid'];
+        if (typeof uidHeader === 'string') headers['x-kaamsetu-uid'] = uidHeader;
+
         const init: RequestInit = {
           method: req.method,
-          headers: { 'Content-Type': 'application/json' },
+          headers,
         };
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           init.body = JSON.stringify(req.body ?? {});
         }
         const upstream = await fetch(targetUrl, init);
+        const setCookie = upstream.headers.get('set-cookie');
+        if (setCookie) {
+          res.setHeader('set-cookie', setCookie);
+        }
         const text = await upstream.text();
         res.status(upstream.status);
         res.type(upstream.headers.get('content-type') || 'application/json');

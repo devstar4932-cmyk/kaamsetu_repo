@@ -1,0 +1,27 @@
+# Git & IDE
+.git
+.gitignore
+.vscode
+.idea
+*.swp
+.DS_Store
+
+# Environment & local secrets (never bake secrets into Docker layers)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+service-account*.json
+
+# Build outputs & dependencies
+node_modules
+dist
+backend-springboot/target
+mobile-react-native
+design
+*.log
+
+# Local lint/security scratch files
+DRAFT_firestore.rules
+security_spec.md

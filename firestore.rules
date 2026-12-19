@@ -96,7 +96,7 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidId(sessionId)
         && userId == request.auth.uid
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
 
       allow list: if isVerifiedUser()
         && isValidId(userId)
@@ -108,6 +108,7 @@ service cloud.firestore {
         && isValidId(sessionId)
         && userId == request.auth.uid
         && isValidSession(incoming(), userId)
+        && incoming().schemeId == sessionId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
