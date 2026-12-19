@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { Search, Mic, Upload, Compass, Shield, ExternalLink } from 'lucide-react';
+import { Search, Mic, Upload, Compass, Shield, ExternalLink, X, ArrowRight } from 'lucide-react';
 import { getStrings } from '../data/languages';
 import type { AppView, ChecklistEvaluatedItem, SchemeDefinition, UploadedDocumentState } from '../types';
+import heroBannerImg from '../assets/images/kaamsetu_kaggle_card_1797678185376.jpg';
+import voiceShowcaseImg from '../assets/images/kaamsetu_gallery_voice_clean_1797678787595.jpg';
+import docShowcaseImg from '../assets/images/kaamsetu_gallery_doc_clean_1797678787560.jpg';
+import architectureImg from '../assets/images/kaamsetu_gallery_architecture_1797678757905.jpg';
 
 interface HomeHubViewProps {
   language: string;
@@ -27,6 +31,7 @@ export function HomeHubView({
   onClearSession,
 }: HomeHubViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null);
   const t = getStrings(language);
 
   const featuredIds = ['pm_kisan', 'ladki_bahin', 'pm_jay', 'gruha_lakshmi'];
@@ -54,6 +59,14 @@ export function HomeHubView({
       <div className="lg:col-span-8 flex flex-col gap-6">
         {/* Hero & Search */}
         <section className="bg-surface-lowest border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
+          <div className="overflow-hidden rounded-[14px] border border-outline-variant bg-surface-low">
+            <img
+              src={heroBannerImg}
+              alt="KaamSetu — Multilingual Civic AI Paperwork Guide"
+              className="w-full aspect-[2/1] object-cover object-center"
+            />
+          </div>
+
           <div className="flex flex-col gap-1.5">
             <h1 className="font-headline text-[26px] sm:text-[28px] leading-[1.22] tracking-[-0.25px] font-semibold text-on-surface text-balance">
               {t.heroTitle}
@@ -206,6 +219,107 @@ export function HomeHubView({
             </div>
           )}
         </section>
+
+        {/* Visual Walkthrough & Architecture */}
+        <section className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-headline text-[21px] font-semibold text-on-surface">
+              How KaamSetu prepares your paperwork
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <article className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col justify-between hover:border-outline transition-colors">
+              <button
+                type="button"
+                onClick={() => setPreviewImage({ src: voiceShowcaseImg, title: 'Live Multilingual Voice Assistant' })}
+                className="block w-full overflow-hidden border-b border-outline-variant bg-surface-low cursor-pointer ks-focus"
+                aria-label="Preview Live Multilingual Voice Assistant visual"
+              >
+                <img
+                  src={voiceShowcaseImg}
+                  alt="KaamSetu Live Voice Assistant in 22 Indian languages"
+                  loading="lazy"
+                  className="w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
+                />
+              </button>
+              <div className="p-3.5 flex flex-col gap-2">
+                <h3 className="text-sm font-semibold text-on-surface">22-Language Live Voice</h3>
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  Speak naturally in your preferred Indian language and hear clear paperwork steps read aloud.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('voice')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline self-start cursor-pointer ks-focus rounded"
+                >
+                  <span>Try Voice Assistant</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </article>
+
+            <article className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col justify-between hover:border-outline transition-colors">
+              <button
+                type="button"
+                onClick={() => setPreviewImage({ src: docShowcaseImg, title: 'Zero-PII Document Confirmation' })}
+                className="block w-full overflow-hidden border-b border-outline-variant bg-surface-low cursor-pointer ks-focus"
+                aria-label="Preview Zero-PII Document Confirmation visual"
+              >
+                <img
+                  src={docShowcaseImg}
+                  alt="KaamSetu Document Confirmation with automatic PII redaction"
+                  loading="lazy"
+                  className="w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
+                />
+              </button>
+              <div className="p-3.5 flex flex-col gap-2">
+                <h3 className="text-sm font-semibold text-on-surface">Zero-PII Document Scan</h3>
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  Review only non-sensitive fields while Aadhaar, bank numbers, and files are automatically redacted and purged.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('document')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline self-start cursor-pointer ks-focus rounded"
+                >
+                  <span>Inspect a Document</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </article>
+
+            <article className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col justify-between hover:border-outline transition-colors">
+              <button
+                type="button"
+                onClick={() => setPreviewImage({ src: architectureImg, title: 'KaamSetu End-to-End Architecture' })}
+                className="block w-full overflow-hidden border-b border-outline-variant bg-surface-low cursor-pointer ks-focus"
+                aria-label="Inspect KaamSetu End-to-End Architecture diagram"
+              >
+                <img
+                  src={architectureImg}
+                  alt="KaamSetu End-to-End Architecture across React 19, Spring Boot, Gemini Live, Firestore, and Cloud Run"
+                  loading="lazy"
+                  className="w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
+                />
+              </button>
+              <div className="p-3.5 flex flex-col gap-2">
+                <h3 className="text-sm font-semibold text-on-surface">Privacy-First Architecture</h3>
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  Backend-served 43-scheme catalog, Gemini Live &amp; Search grounding, Firestore sync, and transient Cloud Storage.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPreviewImage({ src: architectureImg, title: 'KaamSetu End-to-End Architecture' })}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline self-start cursor-pointer ks-focus rounded"
+                >
+                  <span>View Full Diagram</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </article>
+          </div>
+        </section>
       </div>
 
       {/* Right Sidebar (4 cols) */}
@@ -273,6 +387,41 @@ export function HomeHubView({
           </ul>
         </section>
       </aside>
+
+      {/* Lightbox Modal for Visual Previews */}
+      {previewImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewImage.title}
+          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 z-50 bg-on-surface/75 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-surface-lowest border border-outline-variant rounded-[20px] max-w-4xl w-full overflow-hidden shadow-xl flex flex-col"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant">
+              <span className="text-sm font-semibold text-on-surface">{previewImage.title}</span>
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                aria-label="Close preview"
+                className="w-8 h-8 rounded-[10px] hover:bg-surface-low flex items-center justify-center text-on-surface-variant cursor-pointer ks-focus"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="bg-surface-low p-3">
+              <img
+                src={previewImage.src}
+                alt={previewImage.title}
+                className="w-full h-auto max-h-[75vh] object-contain rounded-[12px]"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
