@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Search, Mic, Upload, Compass, Shield, ExternalLink, X, ArrowRight } from 'lucide-react';
 import { getStrings } from '../data/languages';
 import type { AppView, ChecklistEvaluatedItem, SchemeDefinition, UploadedDocumentState } from '../types';
-import heroBannerImg from '../assets/images/kaamsetu_kaggle_card_1797678185376.jpg';
-import voiceShowcaseImg from '../assets/images/kaamsetu_gallery_voice_clean_1797678787595.jpg';
-import docShowcaseImg from '../assets/images/kaamsetu_gallery_doc_clean_1797678787560.jpg';
-import architectureImg from '../assets/images/kaamsetu_gallery_architecture_1797678757905.jpg';
+
+const HERO_BANNER_IMG = '/images/kaamsetu-banner.jpg';
+const VOICE_SHOWCASE_IMG = '/images/kaamsetu-voice.jpg';
+const DOC_SHOWCASE_IMG = '/images/kaamsetu-doc-ocr.jpg';
+const ARCHITECTURE_IMG = '/images/kaamsetu-architecture.jpg';
 
 interface HomeHubViewProps {
   language: string;
@@ -61,9 +62,9 @@ export function HomeHubView({
         <section className="bg-surface-lowest border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
           <div className="overflow-hidden rounded-[14px] border border-outline-variant bg-surface-low">
             <img
-              src={heroBannerImg}
+              src={HERO_BANNER_IMG}
               alt="KaamSetu — Multilingual Civic AI Paperwork Guide"
-              className="w-full aspect-[2/1] object-cover object-center"
+              className="block w-full h-44 sm:h-64 object-cover object-center"
             />
           </div>
 
@@ -232,15 +233,14 @@ export function HomeHubView({
             <article className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col justify-between hover:border-outline transition-colors">
               <button
                 type="button"
-                onClick={() => setPreviewImage({ src: voiceShowcaseImg, title: 'Live Multilingual Voice Assistant' })}
+                onClick={() => setPreviewImage({ src: VOICE_SHOWCASE_IMG, title: 'Live Multilingual Voice Assistant' })}
                 className="block w-full overflow-hidden border-b border-outline-variant bg-surface-low cursor-pointer ks-focus"
                 aria-label="Preview Live Multilingual Voice Assistant visual"
               >
                 <img
-                  src={voiceShowcaseImg}
+                  src={VOICE_SHOWCASE_IMG}
                   alt="KaamSetu Live Voice Assistant in 22 Indian languages"
-                  loading="lazy"
-                  className="w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
+                  className="block w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
                 />
               </button>
               <div className="p-3.5 flex flex-col gap-2">
@@ -262,15 +262,14 @@ export function HomeHubView({
             <article className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col justify-between hover:border-outline transition-colors">
               <button
                 type="button"
-                onClick={() => setPreviewImage({ src: docShowcaseImg, title: 'Zero-PII Document Confirmation' })}
+                onClick={() => setPreviewImage({ src: DOC_SHOWCASE_IMG, title: 'Zero-PII Document Confirmation' })}
                 className="block w-full overflow-hidden border-b border-outline-variant bg-surface-low cursor-pointer ks-focus"
                 aria-label="Preview Zero-PII Document Confirmation visual"
               >
                 <img
-                  src={docShowcaseImg}
+                  src={DOC_SHOWCASE_IMG}
                   alt="KaamSetu Document Confirmation with automatic PII redaction"
-                  loading="lazy"
-                  className="w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
+                  className="block w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
                 />
               </button>
               <div className="p-3.5 flex flex-col gap-2">
@@ -292,15 +291,14 @@ export function HomeHubView({
             <article className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col justify-between hover:border-outline transition-colors">
               <button
                 type="button"
-                onClick={() => setPreviewImage({ src: architectureImg, title: 'KaamSetu End-to-End Architecture' })}
+                onClick={() => setPreviewImage({ src: ARCHITECTURE_IMG, title: 'KaamSetu End-to-End Architecture' })}
                 className="block w-full overflow-hidden border-b border-outline-variant bg-surface-low cursor-pointer ks-focus"
                 aria-label="Inspect KaamSetu End-to-End Architecture diagram"
               >
                 <img
-                  src={architectureImg}
+                  src={ARCHITECTURE_IMG}
                   alt="KaamSetu End-to-End Architecture across React 19, Spring Boot, Gemini Live, Firestore, and Cloud Run"
-                  loading="lazy"
-                  className="w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
+                  className="block w-full aspect-video object-cover hover:scale-[1.02] transition-transform duration-300"
                 />
               </button>
               <div className="p-3.5 flex flex-col gap-2">
@@ -310,7 +308,7 @@ export function HomeHubView({
                 </p>
                 <button
                   type="button"
-                  onClick={() => setPreviewImage({ src: architectureImg, title: 'KaamSetu End-to-End Architecture' })}
+                  onClick={() => setPreviewImage({ src: ARCHITECTURE_IMG, title: 'KaamSetu End-to-End Architecture' })}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline self-start cursor-pointer ks-focus rounded"
                 >
                   <span>View Full Diagram</span>
