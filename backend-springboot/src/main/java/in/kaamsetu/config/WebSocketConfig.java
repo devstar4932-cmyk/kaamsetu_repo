@@ -1,6 +1,7 @@
 package in.kaamsetu.config;
 
 import in.kaamsetu.websocket.LiveVoiceWebSocketHandler;
+import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
@@ -16,17 +17,21 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
   public WebSocketConfig(
       LiveVoiceWebSocketHandler liveVoiceHandler,
-      @Value("${kaamsetu.cors.allowed-origins:*}") String allowedOrigins) {
+      @Value("${kaamsetu.cors.allowed-origins:http://localhost:3000,http://localhost:3001,http://localhost:5173}")
+          String allowedOrigins) {
     this.liveVoiceHandler = liveVoiceHandler;
     this.allowedOrigins = allowedOrigins;
   }
 
   @Override
   public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-    String[] origins = allowedOrigins == null || allowedOrigins.isBlank()
-        ? new String[] {"*"}
-        : allowedOrigins.split("\\s*,\\s*");
+    String[] origins = Arrays.stream((allowedOrigins == null ? "" : allowedOrigins).split(","))
+        .map(String::trim)
+        .map(s -> s.replaceAll("/+$", ""))
+        .filter(s -> !s.isEmpty() && !"*".equals(s) && (s.startsWith("http://") || s.startsWith("https://")))
+        .toArray(String[]::new);
+
     registry.addHandler(liveVoiceHandler, "/ws/live")
-        .setAllowedOriginPatterns(origins);
+        .setAllowedOrigins(origins);
   }
 }

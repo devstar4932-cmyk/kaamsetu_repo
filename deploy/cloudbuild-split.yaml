@@ -1,0 +1,151 @@
+# ==============================================================================
+# KaamSetu Independently Scalable 3-Service Cloud Run Pipeline
+#
+# Deploys 3 separate Cloud Run services so each tier scales independently:
+#   1. kaamsetu-api          (Java 21 Spring Boot + Cloud Firestore: min 0, max 20, 1Gi)
+#   2. kaamsetu-citizen-web  (React JS / Nginx Citizen SPA:          min 0, max 50, 256Mi)
+#   3. kaamsetu-admin-web    (React JS / Nginx Owner Admin SPA:      min 0, max 3,  256Mi)
+#
+# Mobile App (React Native in ./mobile-react-native):
+#   Set EXPO_PUBLIC_API_BASE_URL to the deployed kaamsetu-api Cloud Run URL.
+#
+# Usage:
+#   gcloud builds submit --config deploy/cloudbuild-split.yaml \
+#     --substitutions=_REGION=asia-south1
+# ==============================================================================
+
+substitutions:
+  _REGION: asia-south1
+  _AR_REPO: kaamsetu
+  _API_SERVICE: kaamsetu-api
+  _CITIZEN_SERVICE: kaamsetu-citizen-web
+  _ADMIN_SERVICE: kaamsetu-admin-web
+  _FIRESTORE_DB_ID: ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+
+steps:
+  # 1. Build & push Java 21 Spring Boot Backend image (backend-springboot/Dockerfile)
+  - id: build-api
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_API_SERVICE}:$BUILD_ID
+      - ./backend-springboot
+
+  - id: push-api
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['build-api']
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_API_SERVICE}:$BUILD_ID
+
+  # 2. Deploy Java 21 Spring Boot Backend first and capture its live HTTPS URL
+  - id: deploy-api
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ['push-api']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        gcloud run deploy "${_API_SERVICE}" \
+          --region="${_REGION}" \
+          --image="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_API_SERVICE}:$BUILD_ID" \
+          --platform=managed \
+          --allow-unauthenticated \
+          --cpu=1 \
+          --memory=1Gi \
+          --concurrency=80 \
+          --min-instances=0 \
+          --max-instances=20 \
+          --set-env-vars="GCP_PROJECT_ID=$PROJECT_ID,FIRESTORE_DATABASE_ID=${_FIRESTORE_DB_ID}" \
+          --set-secrets="GEMINI_API_KEY=kaamsetu-gemini-api-key:latest,VOICE_SESSION_SECRET=kaamsetu-voice-session-secret:latest"
+        gcloud run services describe "${_API_SERVICE}" --region="${_REGION}" --format='value(status.url)' > /workspace/api_url.txt
+
+  # 3. Build, push, and deploy React JS Citizen Web SPA pointing at live Spring Boot API URL
+  - id: build-push-citizen
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['deploy-api']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        API_URL="$(cat /workspace/api_url.txt)"
+        docker build \
+          --target=citizen-web \
+          --build-arg "VITE_API_BASE_URL=${API_URL}" \
+          -t "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_CITIZEN_SERVICE}:$BUILD_ID" \
+          .
+        docker push "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_CITIZEN_SERVICE}:$BUILD_ID"
+
+  - id: deploy-citizen
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ['build-push-citizen']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        gcloud run deploy "${_CITIZEN_SERVICE}" \
+          --region="${_REGION}" \
+          --image="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_CITIZEN_SERVICE}:$BUILD_ID" \
+          --platform=managed \
+          --allow-unauthenticated \
+          --cpu=1 \
+          --memory=256Mi \
+          --concurrency=250 \
+          --min-instances=0 \
+          --max-instances=50
+        gcloud run services describe "${_CITIZEN_SERVICE}" --region="${_REGION}" --format='value(status.url)' > /workspace/citizen_url.txt
+
+  # 4. Build, push, and deploy React JS Owner Admin SPA pointing at Spring Boot API + linking Citizen App
+  - id: build-push-admin
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['deploy-citizen']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        API_URL="$(cat /workspace/api_url.txt)"
+        CITIZEN_URL="$(cat /workspace/citizen_url.txt)"
+        docker build \
+          --build-arg "VITE_API_BASE_URL=${API_URL}" \
+          --build-arg "VITE_CITIZEN_APP_URL=${CITIZEN_URL}" \
+          -t "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_ADMIN_SERVICE}:$BUILD_ID" \
+          ./admin-web
+        docker push "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_ADMIN_SERVICE}:$BUILD_ID"
+
+  - id: deploy-admin
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ['build-push-admin']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        gcloud run deploy "${_ADMIN_SERVICE}" \
+          --region="${_REGION}" \
+          --image="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_ADMIN_SERVICE}:$BUILD_ID" \
+          --platform=managed \
+          --allow-unauthenticated \
+          --cpu=1 \
+          --memory=256Mi \
+          --concurrency=50 \
+          --min-instances=0 \
+          --max-instances=3
+        gcloud run services describe "${_ADMIN_SERVICE}" --region="${_REGION}" --format='value(status.url)' > /workspace/admin_url.txt
+
+  # 5. Lock Spring Boot CORS strictly to the live Citizen + Owner Admin Cloud Run origins
+  - id: update-api-cors
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ['deploy-admin']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        CITIZEN_URL="$(cat /workspace/citizen_url.txt)"
+        ADMIN_URL="$(cat /workspace/admin_url.txt)"
+        gcloud run services update "${_API_SERVICE}" \
+          --region="${_REGION}" \
+          --update-env-vars="^|^CORS_ALLOWED_ORIGINS=${CITIZEN_URL},${ADMIN_URL}"

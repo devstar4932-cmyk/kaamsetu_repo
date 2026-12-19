@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase';
+
 export interface ActiveAudioRecording {
   stop: () => Promise<Blob>;
   cancel: () => void;
@@ -96,7 +98,7 @@ export async function transcribeAudioBlob(
   const audioBase64 = await blobToBase64(blob);
   const mimeType = (blob.type || 'audio/webm').split(';')[0].trim();
 
-  const res = await fetch('/api/transcribe', {
+  const res = await fetch(apiUrl('/api/transcribe'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

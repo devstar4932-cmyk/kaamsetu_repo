@@ -5,7 +5,8 @@ export type AppView =
   | 'document'
   | 'report'
   | 'voice'
-  | 'workspace';
+  | 'workspace'
+  | 'pricing';
 
 export type GovLevel = 'all' | 'central' | 'state';
 

@@ -1,3 +1,5 @@
+import { apiUrl, wsUrl } from './apiBase';
+
 export interface LiveVoiceCallbacks {
   onReady: () => void;
   onInputTranscript: (chunk: string) => void;
@@ -56,7 +58,7 @@ export async function connectLiveVoiceSession(
   },
   callbacks: LiveVoiceCallbacks
 ): Promise<LiveVoiceHandle> {
-  const tokenRes = await fetch('/api/voice/session-token', {
+  const tokenRes = await fetch(apiUrl('/api/voice/session-token'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -78,11 +80,10 @@ export async function connectLiveVoiceSession(
     },
   });
 
-  const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${wsProto}//${window.location.host}${tokenData.wsPath || '/ws/live'}?token=${encodeURIComponent(
-    tokenData.token
-  )}`;
-  const ws = new WebSocket(wsUrl);
+  const liveWsUrl = wsUrl(
+    `${tokenData.wsPath || '/ws/live'}?token=${encodeURIComponent(tokenData.token)}`
+  );
+  const ws = new WebSocket(liveWsUrl);
 
   const inputAudioCtx = new AudioContext({ sampleRate: 16000 });
   const outputAudioCtx = new AudioContext({ sampleRate: 24000 });

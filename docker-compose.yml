@@ -1,14 +1,15 @@
 # ==============================================================================
-# KaamSetu Docker Compose Configuration
+# KaamSetu Independently Scalable Stack (Java 21 Spring Boot + React JS + React Native)
 #
-# 1. Split stack (Node.js frontend + Java 21 Spring Boot backend):
+# 1. Default split stack (Java 21 Spring Boot API + Citizen React Web + Owner Admin React Web):
 #      docker compose up --build
-#    - Frontend: http://localhost:3000  (proxies /api/* -> backend:8080)
-#    - Backend:  http://localhost:8080
+#    - Spring Boot Backend API: http://localhost:8080  (Java 21 + Cloud Firestore + Gemini)
+#    - Citizen Web App:         http://localhost:3000  (React JS / Nginx -> :8080)
+#    - Owner Admin Web App:     http://localhost:3001  (React JS / Nginx -> :8080)
+#    - Mobile App:              cd mobile-react-native && npx expo start (-> :8080)
 #
-# 2. Unified Cloud Run parity test (single container serving SPA + Spring Boot):
+# 2. Optional single-container Cloud Run unified build (Citizen SPA inside Spring Boot):
 #      docker compose --profile cloudrun up --build
-#    - Unified:  http://localhost:8080
 # ==============================================================================
 
 services:
@@ -16,7 +17,7 @@ services:
     build:
       context: ./backend-springboot
       dockerfile: Dockerfile
-    image: kaamsetu-backend:local
+    image: kaamsetu-backend-spring:local
     container_name: kaamsetu-backend
     ports:
       - "${BACKEND_PORT:-8080}:8080"
@@ -24,11 +25,11 @@ services:
       PORT: "8080"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
       VOICE_SESSION_SECRET: "${VOICE_SESSION_SECRET:-}"
+      SYNC_JOB_SECRET: "${SYNC_JOB_SECRET:-}"
       GCP_PROJECT_ID: "${GCP_PROJECT_ID:-geminisprints26pnq-4932}"
       FIRESTORE_DATABASE_ID: "${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}"
       GCS_BUCKET_NAME: "${GCS_BUCKET_NAME:-}"
-      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}"
-      # Optional: point to mounted Google Application Default Credentials JSON
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:5173}"
       GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS:-}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
@@ -45,41 +46,69 @@ services:
     networks:
       - kaamsetu-net
 
-  frontend:
+  citizen-web:
     build:
       context: .
       dockerfile: Dockerfile
-      target: frontend-runtime
-    image: kaamsetu-frontend:local
-    container_name: kaamsetu-frontend
+      target: citizen-web
+      args:
+        VITE_API_BASE_URL: "${VITE_API_BASE_URL:-http://localhost:8080}"
+    image: kaamsetu-citizen-web:local
+    container_name: kaamsetu-citizen-web
     depends_on:
       backend:
         condition: service_healthy
     ports:
-      - "${FRONTEND_PORT:-3000}:3000"
+      - "${FRONTEND_PORT:-3000}:8080"
     environment:
-      NODE_ENV: production
-      PORT: "3000"
-      SPRING_BOOT_URL: "http://backend:8080"
-      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
-      VOICE_SESSION_SECRET: "${VOICE_SESSION_SECRET:-}"
-      APP_URL: "${APP_URL:-http://localhost:3000}"
+      PORT: "8080"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/healthz >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
       interval: 15s
       timeout: 5s
-      start_period: 15s
+      start_period: 10s
       retries: 5
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          cpus: "0.5"
-          memory: 512M
+          cpus: "0.25"
+          memory: 256M
     networks:
       - kaamsetu-net
 
-  # Optional single-container Cloud Run simulation (React 19 SPA embedded in Spring Boot)
+  admin-web:
+    build:
+      context: ./admin-web
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: "${VITE_API_BASE_URL:-http://localhost:8080}"
+        VITE_CITIZEN_APP_URL: "${APP_URL:-http://localhost:3000}"
+    image: kaamsetu-admin-web:local
+    container_name: kaamsetu-admin-web
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${ADMIN_PORT:-3001}:8080"
+    environment:
+      PORT: "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256M
+    networks:
+      - kaamsetu-net
+
+  # Optional single-container Cloud Run simulation (React 19 Citizen SPA embedded in Spring Boot)
   cloudrun-unified:
     profiles: ["cloudrun"]
     build:
@@ -89,7 +118,7 @@ services:
     image: kaamsetu-cloudrun:local
     container_name: kaamsetu-cloudrun
     ports:
-      - "${CLOUDRUN_PORT:-8080}:8080"
+      - "${CLOUDRUN_PORT:-8082}:8080"
     environment:
       PORT: "8080"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
@@ -97,7 +126,7 @@ services:
       GCP_PROJECT_ID: "${GCP_PROJECT_ID:-geminisprints26pnq-4932}"
       FIRESTORE_DATABASE_ID: "${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}"
       GCS_BUCKET_NAME: "${GCS_BUCKET_NAME:-}"
-      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:8080}"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:8082,http://localhost:3001}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
       interval: 15s
@@ -105,11 +134,6 @@ services:
       start_period: 25s
       retries: 5
     restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 1G
     networks:
       - kaamsetu-net
 

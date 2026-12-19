@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Mic, Volume2, Square, Send, Loader2, AlertTriangle, Radio } from 'lucide-react';
 import { detectSensitiveNumbers } from '../data/schemes';
+import { apiUrl } from '../utils/apiBase';
 import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
 import { speakText, stopSpeaking } from '../utils/speech';
 import {
@@ -13,11 +14,15 @@ import { connectLiveVoiceSession, type LiveVoiceHandle } from '../utils/liveVoic
 import type { AppView, ChecklistEvaluatedItem, SchemeDefinition } from '../types';
 import { StatusBadge } from './StatusBadge';
 
+import type { GatedFeature } from '../utils/monetization';
+
 interface VoiceAssistantViewProps {
   language: string;
   activeScheme: SchemeDefinition;
   evaluatedChecklist: ChecklistEvaluatedItem[];
   onNavigate: (view: AppView) => void;
+  onCheckFeatureAccess: (feature: GatedFeature) => boolean;
+  onRecordUsage: (feature: 'voice_query') => void;
 }
 
 interface SpeechRecognitionInstance {
@@ -38,6 +43,8 @@ export function VoiceAssistantView({
   activeScheme,
   evaluatedChecklist,
   onNavigate,
+  onCheckFeatureAccess,
+  onRecordUsage,
 }: VoiceAssistantViewProps) {
   const t = getStrings(language);
   const p = getPageStrings(language);
@@ -105,6 +112,10 @@ export function VoiceAssistantView({
       return;
     }
 
+    if (!onCheckFeatureAccess('voice_query')) {
+      return;
+    }
+
     setPrivacyWarning(null);
     setVoiceNotice(null);
     setHasCustomConversation(true);
@@ -116,7 +127,7 @@ export function VoiceAssistantView({
         .map((c) => `${c.title}: ${c.status}`)
         .join('; ');
 
-      const res = await fetch('/api/voice-ask', {
+      const res = await fetch(apiUrl('/api/voice-ask'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -146,6 +157,7 @@ export function VoiceAssistantView({
       if (data.privacyWarning) {
         setPrivacyWarning(data.privacyWarning);
       }
+      onRecordUsage('voice_query');
     } catch (err) {
       setVoiceNotice(err instanceof Error ? err.message : 'Unable to answer right now.');
     } finally {
@@ -244,6 +256,10 @@ export function VoiceAssistantView({
       liveHandleRef.current = null;
       setLiveConnected(false);
       setLiveConnecting(false);
+      return;
+    }
+
+    if (!onCheckFeatureAccess('live_voice')) {
       return;
     }
 

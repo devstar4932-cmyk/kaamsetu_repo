@@ -13,6 +13,7 @@ import {
   Square,
 } from 'lucide-react';
 import { detectSensitiveNumbers } from '../data/schemes';
+import { apiUrl } from '../utils/apiBase';
 import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
 import {
   isMediaRecorderSupported,
@@ -152,7 +153,7 @@ export function PreparationWorkspaceView({
         .map((c) => `${c.title}: ${c.status}`)
         .join('; ');
 
-      const res = await fetch('/api/chat', {
+      const res = await fetch(apiUrl('/api/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

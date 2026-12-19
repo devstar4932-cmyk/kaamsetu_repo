@@ -1,4 +1,5 @@
 import { getLanguageOption } from '../data/languages';
+import { apiUrl } from './apiBase';
 
 let activeAudio: HTMLAudioElement | null = null;
 let activeAbort: AbortController | null = null;
@@ -70,7 +71,7 @@ export function speakText(
 
   onLoadingChange?.(true);
 
-  fetch('/api/tts', {
+  fetch(apiUrl('/api/tts'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

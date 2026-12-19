@@ -8,6 +8,7 @@ interface AppHeaderProps {
   currentView: AppView;
   language: string;
   activeSchemeShort: string;
+  planLabel?: string;
   authUser: { displayName?: string | null; email?: string | null } | null;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -20,6 +21,7 @@ export function AppHeader({
   currentView,
   language,
   activeSchemeShort,
+  planLabel,
   authUser,
   onSignIn,
   onSignOut,
@@ -40,9 +42,9 @@ export function AppHeader({
   const navItems: Array<{ label: string; view: AppView }> = [
     { label: t.navHome, view: 'home' },
     { label: t.navDirectory, view: 'directory' },
-    { label: t.navIntake, view: 'intake' },
     { label: t.navVoice, view: 'voice' },
     { label: t.navReport, view: 'report' },
+    { label: planLabel || 'Plans', view: 'pricing' },
   ];
 
   const flowSubtitle: Record<string, string> = {

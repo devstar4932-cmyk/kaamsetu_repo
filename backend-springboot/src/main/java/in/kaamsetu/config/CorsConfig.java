@@ -16,12 +16,20 @@ public class CorsConfig implements WebMvcConfigurer {
   public void addCorsMappings(CorsRegistry registry) {
     String[] origins = Arrays.stream(allowedOrigins.split(","))
         .map(String::trim)
-        .filter(s -> !s.isEmpty())
+        .map(s -> s.replaceAll("/+$", ""))
+        .filter(s -> !s.isEmpty() && !"*".equals(s) && (s.startsWith("http://") || s.startsWith("https://")))
         .toArray(String[]::new);
 
     registry.addMapping("/api/**")
         .allowedOrigins(origins)
-        .allowedMethods("GET", "POST", "OPTIONS")
-        .allowedHeaders("*");
+        .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+        .allowedHeaders(
+            "Content-Type",
+            "Authorization",
+            "X-Sync-Secret",
+            "X-KaamSetu-Uid",
+            "X-Kaamsetu-Uid",
+            "X-Requested-With")
+        .maxAge(600);
   }
 }

@@ -13,18 +13,33 @@ import {
   saveUserSessionToFirestore,
 } from './utils/sessionStore';
 import {
-  discoverAndSyncScheme,
   loadSchemesFromFirestore,
-  loadSyncMetadata,
-  runDeltaMidnightSync,
-  seedCatalogIntoFirestore,
-  type SyncMetaRecord,
 } from './utils/schemeCatalogStore';
 import {
   loadSchemeVectorsFromFirestore,
-  syncLocalVectorsToFirestore,
   type SchemeVectorRecord,
 } from './utils/schemeVectorDb';
+import {
+  activateSubscriptionCheckout,
+  downgradeToFreePlan,
+  loadGuestSubscription,
+  loadMonetizationConfig,
+  loadUserSubscription,
+  saveGuestSubscription,
+  saveUserSubscription,
+  upsertUserAnalyticsProfile,
+} from './utils/adminStore';
+import {
+  DEFAULT_MONETIZATION_CONFIG,
+  canUseFeature,
+  isPaidPlan,
+  normalizeSubscriptionForMonth,
+  sanitizeDisplayLabel,
+  type BillingCycle,
+  type GatedFeature,
+  type MonetizationConfig,
+  type UserSubscriptionState,
+} from './utils/monetization';
 import { AppHeader } from './components/AppHeader';
 import { NoticeBar } from './components/NoticeBar';
 import { HomeHubView } from './components/HomeHubView';
@@ -34,6 +49,7 @@ import { DocumentConfirmationView } from './components/DocumentConfirmationView'
 import { ReadinessReportView } from './components/ReadinessReportView';
 import { VoiceAssistantView } from './components/VoiceAssistantView';
 import { PreparationWorkspaceView } from './components/PreparationWorkspaceView';
+import { PricingView } from './components/PricingView';
 import { evaluateChecklist } from './data/schemes';
 import { formatStr, getPageStrings, getStrings, isRtlLanguage } from './data/languages';
 import type {
@@ -72,16 +88,30 @@ function getDefaultAnswers(scheme: SchemeDefinition): Record<string, number> {
 export default function App() {
   const [schemes, setSchemes] = useState<SchemeDefinition[]>([]);
   const [vectorMap, setVectorMap] = useState<Map<string, SchemeVectorRecord>>(() => new Map());
-  const [syncMeta, setSyncMeta] = useState<SyncMetaRecord | null>(null);
   const [schemesLoading, setSchemesLoading] = useState(true);
-  const [seedingDb, setSeedingDb] = useState(false);
   const [schemesError, setSchemesError] = useState<string | null>(null);
-  const [seedError, setSeedError] = useState<string | null>(null);
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  const [currentView, setCurrentView] = useState<AppView>('home');
+  const [monetizationConfig, setMonetizationConfig] = useState<MonetizationConfig>(
+    DEFAULT_MONETIZATION_CONFIG
+  );
+  const [subscription, setSubscription] = useState<UserSubscriptionState>(() =>
+    loadGuestSubscription()
+  );
+  const [paywallReason, setPaywallReason] = useState<string | null>(null);
+
+  const [currentView, setCurrentView] = useState<AppView>(() => {
+    try {
+      const path = window.location.pathname.replace(/\/+$/, '');
+      const params = new URLSearchParams(window.location.search);
+      if (path === '/pricing' || params.get('view') === 'pricing') return 'pricing';
+    } catch {
+      // Ignore location read errors
+    }
+    return 'home';
+  });
   const [language, setLanguage] = useState(() => {
     try {
       const saved = window.localStorage.getItem('kaamsetu_lang');
@@ -112,8 +142,6 @@ export default function App() {
   }));
 
   const saveTimerRef = useRef<number | null>(null);
-  const autoSeedAttemptedRef = useRef(false);
-  const lastVectorSyncKeyRef = useRef('');
 
   const hydrateSchemeSelection = useCallback((loaded: SchemeDefinition[]) => {
     setSchemes(loaded);
@@ -128,18 +156,18 @@ export default function App() {
     );
   }, []);
 
-  // 1. Load schemes & compact vectors strictly from Cloud Firestore DB
+  // 1. Load public schemes, compact vectors, and monetization pricing config from Cloud Firestore
   const loadSchemesCatalog = useCallback(async () => {
     setSchemesLoading(true);
     setSchemesError(null);
     try {
-      const [firestoreLoaded, meta, loadedVectors] = await Promise.all([
+      const [firestoreLoaded, loadedVectors, loadedConfig] = await Promise.all([
         loadSchemesFromFirestore(),
-        loadSyncMetadata(),
         loadSchemeVectorsFromFirestore().catch(() => new Map<string, SchemeVectorRecord>()),
+        loadMonetizationConfig().catch(() => DEFAULT_MONETIZATION_CONFIG),
       ]);
-      setSyncMeta(meta);
       setVectorMap(loadedVectors);
+      setMonetizationConfig(loadedConfig);
       hydrateSchemeSelection(firestoreLoaded);
     } catch (err) {
       setSchemesError(
@@ -150,99 +178,36 @@ export default function App() {
     }
   }, [hydrateSchemeSelection]);
 
-  const runInitialFirestoreSeed = useCallback(async () => {
-    setSeedingDb(true);
-    setSeedError(null);
-    try {
-      const { schemes: seeded } = await seedCatalogIntoFirestore();
-      hydrateSchemeSelection(seeded);
-      const { vectors } = await syncLocalVectorsToFirestore(seeded, new Map());
-      setVectorMap(vectors);
-      const freshMeta = await loadSyncMetadata();
-      setSyncMeta(freshMeta);
-    } catch (err) {
-      setSeedError(
-        err instanceof Error ? err.message : 'Could not seed schemes into Cloud Firestore DB.'
-      );
-    } finally {
-      setSeedingDb(false);
-    }
-  }, [hydrateSchemeSelection]);
-
-  const handleRunNightlySync = useCallback(async () => {
-    const result = await runDeltaMidnightSync(schemes);
-    if (result.addedSchemes.length > 0) {
-      const nextSchemes = [
-        ...result.addedSchemes,
-        ...schemes.filter((s) => !result.addedSchemes.some((a) => a.id === s.id)),
-      ];
-      setSchemes(nextSchemes);
-      void syncLocalVectorsToFirestore(result.addedSchemes, vectorMap)
-        .then(({ vectors }) => setVectorMap(vectors))
-        .catch(() => {});
-    }
-    const freshMeta = await loadSyncMetadata();
-    setSyncMeta(freshMeta);
-    return result;
-  }, [schemes, vectorMap]);
-
-  const handleDiscoverNewScheme = useCallback(
-    async (schemeQuery: string, stateName?: string) => {
-      const result = await discoverAndSyncScheme(schemeQuery, stateName);
-      setSchemes((prev) => {
-        const withoutDup = prev.filter((s) => s.id !== result.scheme.id);
-        return [result.scheme, ...withoutDup];
-      });
-      void syncLocalVectorsToFirestore([result.scheme], vectorMap)
-        .then(({ vectors }) => setVectorMap(vectors))
-        .catch(() => {});
-      const freshMeta = await loadSyncMetadata();
-      setSyncMeta(freshMeta);
-      return result;
-    },
-    [vectorMap]
-  );
-
   useEffect(() => {
     void loadSchemesCatalog();
   }, [loadSchemesCatalog]);
 
-  // One-time auto-seed into Cloud Firestore DB when signed in and Firestore `schemes` is empty
+  // Keep browser Back/Forward synced with /pricing route
   useEffect(() => {
-    if (
-      !schemesLoading &&
-      !seedingDb &&
-      !schemesError &&
-      schemes.length === 0 &&
-      authReady &&
-      authUser?.emailVerified &&
-      !autoSeedAttemptedRef.current
-    ) {
-      autoSeedAttemptedRef.current = true;
-      void runInitialFirestoreSeed();
-    }
-  }, [schemesLoading, seedingDb, schemesError, schemes.length, authReady, authUser, runInitialFirestoreSeed]);
+    const onPopState = () => {
+      const path = window.location.pathname.replace(/\/+$/, '');
+      if (path === '/pricing') setCurrentView('pricing');
+      else setCurrentView('home');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
-  // Sync missing/changed zero-token vectors into Firestore `/scheme_vectors` (0 Gemini tokens)
-  useEffect(() => {
-    if (!authReady || !authUser?.emailVerified || schemes.length === 0) return;
-    const syncKey = `${authUser.uid}:${schemes.length}:${vectorMap.size}`;
-    if (lastVectorSyncKeyRef.current === syncKey) return;
-    const missingAny = schemes.some((s) => !vectorMap.has(s.id));
-    if (!missingAny) return;
-    lastVectorSyncKeyRef.current = syncKey;
-    void syncLocalVectorsToFirestore(schemes, vectorMap)
-      .then(({ written, vectors }) => {
-        if (written > 0) setVectorMap(vectors);
-      })
-      .catch(() => {});
-  }, [authReady, authUser, schemes, vectorMap]);
-
-  // 2. Firebase Auth listener + optional Firestore hydration (session-only memory fallback when signed out)
+  // 2. Firebase Auth listener + User Subscription hydration
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthReady(true);
+      if (!user) {
+        setSubscription(loadGuestSubscription());
+        return;
+      }
+
+      if (user.emailVerified) {
+        void loadUserSubscription(user.uid)
+          .then((sub) => setSubscription(sub))
+          .catch(() => setSubscription(loadGuestSubscription()));
+      }
     });
     return unsubscribe;
   }, []);
@@ -318,6 +283,19 @@ export default function App() {
       }).catch((err) => {
         console.error('Firestore sync skipped (memory fallback active):', err);
       });
+
+      void upsertUserAnalyticsProfile({
+        uid: authUser.uid,
+        displayLabel: sanitizeDisplayLabel(authUser.displayName, authUser.email),
+        planId: subscription.planId,
+        language,
+        lastSchemeId: activeScheme.id,
+        lastSchemeName: activeScheme.name,
+        docScansCount: subscription.docScansUsed,
+        voiceQueriesCount: subscription.voiceQueriesUsed,
+        officialChecksCount: subscription.officialChecksUsed,
+        sessionsCount: Math.max(1, Object.keys(answersByScheme).length),
+      }).catch(() => {});
     }, 1500);
 
     return () => {
@@ -325,7 +303,17 @@ export default function App() {
         window.clearTimeout(saveTimerRef.current);
       }
     };
-  }, [authReady, authUser, activeScheme, language, activeAnswers, activeDoc, evaluatedChecklist]);
+  }, [
+    authReady,
+    authUser,
+    activeScheme,
+    language,
+    activeAnswers,
+    activeDoc,
+    evaluatedChecklist,
+    subscription,
+    answersByScheme,
+  ]);
 
   const t = getStrings(language);
   const p = getPageStrings(language);
@@ -362,7 +350,98 @@ export default function App() {
 
   const navigate = useCallback((view: AppView) => {
     setCurrentView(view);
+    if (view !== 'pricing') {
+      setPaywallReason(null);
+    }
+    try {
+      const targetPath = view === 'pricing' ? '/pricing' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    } catch {
+      // Ignore history errors in restricted iframes
+    }
   }, []);
+
+  const handleCheckFeatureAccess = useCallback(
+    (feature: GatedFeature): boolean => {
+      const decision = canUseFeature(feature, subscription, monetizationConfig);
+      if (decision.allowed) return true;
+      setPaywallReason(decision.reason || 'Upgrade to KaamSetu Plus to unlock this feature.');
+      navigate('pricing');
+      return false;
+    },
+    [subscription, monetizationConfig, navigate]
+  );
+
+  const handleRecordUsage = useCallback(
+    (feature: 'document_scan' | 'voice_query' | 'official_verify') => {
+      setSubscription((prev) => {
+        const base = normalizeSubscriptionForMonth(prev);
+        const next: UserSubscriptionState = {
+          ...base,
+          docScansUsed: base.docScansUsed + (feature === 'document_scan' ? 1 : 0),
+          voiceQueriesUsed: base.voiceQueriesUsed + (feature === 'voice_query' ? 1 : 0),
+          officialChecksUsed: base.officialChecksUsed + (feature === 'official_verify' ? 1 : 0),
+        };
+        if (authUser?.emailVerified) {
+          void saveUserSubscription(authUser.uid, next).catch(() => {});
+          if (activeScheme) {
+            void upsertUserAnalyticsProfile({
+              uid: authUser.uid,
+              displayLabel: sanitizeDisplayLabel(authUser.displayName, authUser.email),
+              planId: next.planId,
+              language,
+              lastSchemeId: activeScheme.id,
+              lastSchemeName: activeScheme.name,
+              docScansCount: next.docScansUsed,
+              voiceQueriesCount: next.voiceQueriesUsed,
+              officialChecksCount: next.officialChecksUsed,
+              sessionsCount: Math.max(1, Object.keys(answersByScheme).length),
+            }).catch(() => {});
+          }
+        } else {
+          saveGuestSubscription(next);
+        }
+        return next;
+      });
+    },
+    [authUser, activeScheme, language, answersByScheme]
+  );
+
+  const handleActivatePlan = useCallback(
+    async (params: {
+      planId: 'plus' | 'csc_partner';
+      billingCycle: BillingCycle;
+      paymentMode: 'test_upi' | 'test_card';
+    }) => {
+      const res = await activateSubscriptionCheckout({
+        planId: params.planId,
+        billingCycle: params.billingCycle,
+        paymentMode: params.paymentMode,
+        config: monetizationConfig,
+        currentSub: subscription,
+        language,
+        lastSchemeId: activeScheme?.id || 'pm_kisan',
+        lastSchemeName: activeScheme?.name || 'PM-KISAN Samman Nidhi',
+      });
+      setSubscription(res.subscription);
+      setPaywallReason(null);
+      return { txId: res.txId };
+    },
+    [monetizationConfig, subscription, language, activeScheme]
+  );
+
+  const handleDowngradeToFree = useCallback(async () => {
+    if (!authUser?.emailVerified) return;
+    const next = await downgradeToFreePlan({
+      currentSub: subscription,
+      language,
+      lastSchemeId: activeScheme?.id || 'pm_kisan',
+      lastSchemeName: activeScheme?.name || 'PM-KISAN Samman Nidhi',
+    });
+    setSubscription(next);
+  }, [authUser, subscription, language, activeScheme]);
 
   const handleSelectScheme = useCallback((schemeId: string) => {
     setActiveSchemeId(schemeId);
@@ -477,7 +556,7 @@ export default function App() {
     setCurrentView('intake');
   }, [activeScheme, authUser]);
 
-  if (schemesLoading || seedingDb || !activeScheme) {
+  if (schemesLoading || !activeScheme) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-surface text-on-surface p-6 gap-3">
         {schemesError ? (
@@ -494,13 +573,11 @@ export default function App() {
               Retry Firestore Read
             </button>
           </div>
-        ) : schemesLoading || seedingDb ? (
+        ) : schemesLoading ? (
           <>
             <Loader2 className="w-7 h-7 animate-spin text-primary" aria-hidden="true" />
             <p className="text-sm font-medium text-on-surface-variant">
-              {seedingDb
-                ? 'Seeding 43 Central & State schemes into Cloud Firestore DB...'
-                : 'Loading Central & State schemes from Cloud Firestore DB...'}
+              Loading Central &amp; State schemes from Cloud Firestore DB...
             </p>
           </>
         ) : (
@@ -510,45 +587,19 @@ export default function App() {
             </div>
             <div className="flex flex-col gap-1.5">
               <h1 className="font-headline text-xl font-semibold text-on-surface">
-                Initialize Cloud Firestore Scheme Database
+                Scheme Catalog Being Prepared
               </h1>
               <p className="text-sm text-on-surface-variant leading-relaxed">
-                KaamSetu now reads schemes strictly from Cloud Firestore (<code className="font-mono text-xs">schemes</code> collection), which currently has 0 entries. Sign in once to seed all 43 Central &amp; State schemes directly into Firestore DB and enable nightly midnight Gemini sync.
+                No published schemes are available in the catalog right now. Please try again in a moment, or ask the site administrator to initialize the catalog from the separate Owner Admin app.
               </p>
             </div>
-            {seedError && (
-              <p className="text-xs text-on-warning-container bg-warning-container/60 border border-outline-variant rounded-[10px] px-3 py-2 w-full">
-                {seedError}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-              {authUser?.emailVerified ? (
-                <button
-                  type="button"
-                  onClick={() => void runInitialFirestoreSeed()}
-                  className="px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer"
-                >
-                  Seed 43 Schemes into Firestore DB
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await handleSignIn();
-                  }}
-                  className="px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer"
-                >
-                  Sign in with Google &amp; Seed 43 Schemes into Firestore DB
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void loadSchemesCatalog()}
-                className="px-4 py-2.5 rounded-[10px] bg-surface-low border border-outline-variant text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer"
-              >
-                Retry Firestore Read
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => void loadSchemesCatalog()}
+              className="px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer"
+            >
+              Retry Loading Schemes
+            </button>
           </div>
         )}
       </div>
@@ -595,12 +646,19 @@ export default function App() {
     }
   })();
 
+  const planLabel = isPaidPlan(subscription)
+    ? subscription.planId === 'csc_partner'
+      ? 'CSC Partner'
+      : 'Plus'
+    : 'Plans';
+
   return (
     <div className="min-h-screen flex flex-col bg-surface text-on-surface pb-16 md:pb-0">
       <AppHeader
         currentView={currentView}
         language={language}
         activeSchemeShort={activeScheme.shortName}
+        planLabel={planLabel}
         authUser={authUser}
         onSignIn={() => void handleSignIn()}
         onSignOut={() => void handleSignOut()}
@@ -630,14 +688,9 @@ export default function App() {
           language={language}
           schemes={schemes}
           vectorMap={vectorMap}
-          syncMeta={syncMeta}
-          isSignedIn={Boolean(authUser?.emailVerified)}
           initialQuery={directoryInitialQuery}
           onNavigate={navigate}
           onSelectSchemeAndPrepare={handleSelectSchemeAndPrepare}
-          onSignIn={() => void handleSignIn()}
-          onRunNightlySync={handleRunNightlySync}
-          onDiscoverNewScheme={handleDiscoverNewScheme}
         />
       )}
 
@@ -661,6 +714,8 @@ export default function App() {
           onUpdateFieldValue={handleUpdateFieldValue}
           onToggleConfirmed={handleToggleConfirmed}
           onNavigate={navigate}
+          onCheckFeatureAccess={handleCheckFeatureAccess}
+          onRecordUsage={handleRecordUsage}
         />
       )}
 
@@ -672,6 +727,8 @@ export default function App() {
           uploadedDoc={activeDoc}
           onNavigate={navigate}
           onClearSession={handleClearSession}
+          onCheckFeatureAccess={handleCheckFeatureAccess}
+          onRecordUsage={handleRecordUsage}
         />
       )}
 
@@ -681,6 +738,8 @@ export default function App() {
           activeScheme={activeScheme}
           evaluatedChecklist={evaluatedChecklist}
           onNavigate={navigate}
+          onCheckFeatureAccess={handleCheckFeatureAccess}
+          onRecordUsage={handleRecordUsage}
         />
       )}
 
@@ -698,6 +757,19 @@ export default function App() {
           onLoadSampleDoc={handleLoadSampleDoc}
           onUpdateFieldValue={handleUpdateFieldValue}
           onDiscardDoc={() => handleSetDoc(null)}
+        />
+      )}
+
+      {currentView === 'pricing' && (
+        <PricingView
+          config={monetizationConfig}
+          subscription={subscription}
+          isSignedIn={Boolean(authUser?.emailVerified)}
+          highlightFeature={paywallReason}
+          onSignIn={handleSignIn}
+          onActivatePlan={handleActivatePlan}
+          onDowngradeToFree={handleDowngradeToFree}
+          onNavigate={navigate}
         />
       )}
 
@@ -734,6 +806,13 @@ export default function App() {
               className="hover:text-primary font-medium cursor-pointer"
             >
               {p.footerReport}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('pricing')}
+              className="hover:text-primary font-medium cursor-pointer"
+            >
+              Plans &amp; Pricing
             </button>
           </div>
         </div>

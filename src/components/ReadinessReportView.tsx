@@ -13,6 +13,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
+import { apiUrl } from '../utils/apiBase';
 import { speakText, stopSpeaking } from '../utils/speech';
 import type {
   AppView,
@@ -23,6 +24,8 @@ import type {
 } from '../types';
 import { StatusBadge } from './StatusBadge';
 
+import type { GatedFeature } from '../utils/monetization';
+
 interface ReadinessReportViewProps {
   language: string;
   activeScheme: SchemeDefinition;
@@ -30,6 +33,8 @@ interface ReadinessReportViewProps {
   uploadedDoc: UploadedDocumentState | null;
   onNavigate: (view: AppView) => void;
   onClearSession: () => void;
+  onCheckFeatureAccess: (feature: GatedFeature) => boolean;
+  onRecordUsage: (feature: 'official_verify') => void;
 }
 
 export function ReadinessReportView({
@@ -39,6 +44,8 @@ export function ReadinessReportView({
   uploadedDoc,
   onNavigate,
   onClearSession,
+  onCheckFeatureAccess,
+  onRecordUsage,
 }: ReadinessReportViewProps) {
   const [copied, setCopied] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -57,10 +64,13 @@ export function ReadinessReportView({
   }, [activeScheme.id]);
 
   const handleVerifyOfficial = async () => {
+    if (!onCheckFeatureAccess('official_verify')) {
+      return;
+    }
     setIsVerifying(true);
     setVerifyError(null);
     try {
-      const res = await fetch('/api/verify-official', {
+      const res = await fetch(apiUrl('/api/verify-official'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -79,6 +89,7 @@ export function ReadinessReportView({
       }
       setVerifiedSummary(data.summary || null);
       setVerifiedSources(Array.isArray(data.sources) ? data.sources : []);
+      onRecordUsage('official_verify');
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : 'Unable to check official rules.');
     } finally {
@@ -197,7 +208,10 @@ export function ReadinessReportView({
             </button>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                if (!onCheckFeatureAccess('print_export')) return;
+                window.print();
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-on-surface text-xs font-semibold hover:bg-surface-container cursor-pointer ks-focus"
             >
               <Printer className="w-3.5 h-3.5" aria-hidden="true" />

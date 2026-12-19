@@ -1,4 +1,5 @@
 import type { ChecklistEvaluatedItem, ReadinessStatus, SchemeDefinition, UploadedDocumentState } from '../types';
+import { apiUrl } from '../utils/apiBase';
 
 /**
  * Fetches all Central & State scheme definitions from the backend API (`/api/schemes`).
@@ -17,7 +18,7 @@ export async function fetchSchemesFromBackend(filters?: {
   if (filters?.q?.trim()) params.set('q', filters.q.trim());
 
   const qs = params.toString();
-  const res = await fetch(`/api/schemes${qs ? `?${qs}` : ''}`);
+  const res = await fetch(apiUrl(`/api/schemes${qs ? `?${qs}` : ''}`));
   if (!res.ok) {
     throw new Error(`Failed to load schemes from backend (${res.status})`);
   }

@@ -11,8 +11,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
+import { apiUrl } from '../utils/apiBase';
 import { speakText, stopSpeaking } from '../utils/speech';
 import type { AppView, SchemeDefinition, UploadedDocumentState } from '../types';
+
+import type { GatedFeature } from '../utils/monetization';
 
 interface DocumentConfirmationViewProps {
   language: string;
@@ -23,6 +26,8 @@ interface DocumentConfirmationViewProps {
   onUpdateFieldValue: (fieldId: string, value: string) => void;
   onToggleConfirmed: (confirmed: boolean) => void;
   onNavigate: (view: AppView) => void;
+  onCheckFeatureAccess: (feature: GatedFeature) => boolean;
+  onRecordUsage: (feature: 'document_scan') => void;
 }
 
 export function DocumentConfirmationView({
@@ -34,6 +39,8 @@ export function DocumentConfirmationView({
   onUpdateFieldValue,
   onToggleConfirmed,
   onNavigate,
+  onCheckFeatureAccess,
+  onRecordUsage,
 }: DocumentConfirmationViewProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isExtracting, setIsExtracting] = useState(false);
@@ -57,6 +64,10 @@ export function DocumentConfirmationView({
       return;
     }
 
+    if (!onCheckFeatureAccess('document_scan')) {
+      return;
+    }
+
     setIsExtracting(true);
     try {
       const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -67,7 +78,7 @@ export function DocumentConfirmationView({
       });
 
       const base64Data = dataUrl.split(',')[1] || '';
-      const res = await fetch('/api/extract-document', {
+      const res = await fetch(apiUrl('/api/extract-document'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -103,6 +114,7 @@ export function DocumentConfirmationView({
         confirmed: true,
         extractedAtLabel: 'Uploaded just now',
       });
+      onRecordUsage('document_scan');
     } catch (err) {
       setExtractError(err instanceof Error ? err.message : 'Unable to process file.');
     } finally {
