@@ -15,7 +15,7 @@
 FROM node:22-alpine AS frontend-deps
 WORKDIR /workspace
 COPY package.json package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
+RUN if [ -f package-lock.json ]; then npm ci --legacy-peer-deps; else npm install --legacy-peer-deps --no-audit --no-fund; fi
 
 # ------------------------------------------------------------------------------
 # Stage 2: Build React 19 + TypeScript + Vite SPA & bundle production Node server
@@ -47,7 +47,7 @@ ENV NODE_ENV=production \
 RUN addgroup -S kaamsetu && adduser -S kaamsetu -G kaamsetu
 
 COPY package.json package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit=dev --no-audit --no-fund; fi \
+RUN if [ -f package-lock.json ]; then npm ci --omit=dev --legacy-peer-deps; else npm install --omit=dev --legacy-peer-deps --no-audit --no-fund; fi \
   && npm cache clean --force
 
 COPY --from=frontend-build /workspace/dist ./dist
