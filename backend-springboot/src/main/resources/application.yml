@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: kaamsetu-backend
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
   servlet:
     multipart:
       max-file-size: 12MB
@@ -26,6 +30,19 @@ kaamsetu:
     project-id: ${GCP_PROJECT_ID:geminisprints26pnq-4932}
     firestore-database-id: ${FIRESTORE_DATABASE_ID:ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}
     gcs-bucket: ${GCS_BUCKET_NAME:}
+  redis:
+    host: ${REDIS_HOST:}
+    port: ${REDIS_PORT:6379}
+    password: ${REDIS_PASSWORD:}
+    ssl: ${REDIS_SSL:false}
+    database: ${REDIS_DATABASE:0}
+    timeout-ms: ${REDIS_TIMEOUT_MS:2000}
+    pool-max-active: ${REDIS_POOL_MAX_ACTIVE:32}
+    schemes-ttl-seconds: 300
+    config-ttl-seconds: 60
+    ai-cache-ttl-seconds: 1800
+    verify-ttl-seconds: 3600
+    session-ttl-seconds: 86400
   sync:
     job-secret: ${SYNC_JOB_SECRET:}
     max-new-per-run: 3

@@ -2,6 +2,7 @@ package in.kaamsetu.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.FieldValue;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.FirestoreOptions;
@@ -14,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,15 +31,23 @@ import org.springframework.stereotype.Service;
 public class SchemeCatalogService {
 
   private static final Logger log = LoggerFactory.getLogger(SchemeCatalogService.class);
+  private static final String REDIS_SCHEMES_KEY = "schemes:published";
+  private static final String REDIS_MONETIZATION_KEY = "config:monetization";
+  private static final long REPLICA_REDIS_SYNC_INTERVAL_MS = 30_000L;
 
   private final Firestore firestore;
+  private final RedisCacheService redisCacheService;
   private final Map<String, Map<String, Object>> catalogCache = new ConcurrentHashMap<>();
-  private final List<String> seedOrder = new ArrayList<>();
+  private final List<String> seedOrder = new CopyOnWriteArrayList<>();
+  private volatile long lastRedisSyncMs = 0L;
 
   public SchemeCatalogService(
       ObjectMapper objectMapper,
+      RedisCacheService redisCacheService,
       @Value("${kaamsetu.gcp.project-id:}") String projectId,
       @Value("${kaamsetu.gcp.firestore-database-id:(default)}") String databaseId) {
+    this.redisCacheService = redisCacheService;
+
     // 1. Load canonical seed templates (used ONLY to bootstrap an empty Firestore DB or offline fallback)
     List<Map<String, Object>> seedTemplates = new ArrayList<>();
     try {
@@ -89,6 +99,7 @@ public class SchemeCatalogService {
       for (Map<String, Object> scheme : seedTemplates) {
         catalogCache.put(asString(scheme.get("id")), scheme);
       }
+      publishCatalogToRedis();
     }
   }
 
@@ -97,7 +108,11 @@ public class SchemeCatalogService {
   }
 
   public String storageMode() {
-    return firestore != null ? "firestore-db" : "seed-memory";
+    boolean redisUp = redisCacheService.isConnected();
+    if (firestore != null) {
+      return redisUp ? "firestore-db+redis" : "firestore-db";
+    }
+    return redisUp ? "seed-memory+redis" : "seed-memory";
   }
 
   public int refreshFromFirestore() {
@@ -114,18 +129,72 @@ public class SchemeCatalogService {
       if (!docs.isEmpty()) {
         catalogCache.clear();
         for (QueryDocumentSnapshot doc : docs) {
-          Map<String, Object> data = new LinkedHashMap<>(doc.getData());
+          Map<String, Object> data = sanitizeFirestoreMap(doc.getData());
           data.putIfAbsent("id", doc.getId());
           catalogCache.put(doc.getId(), data);
           if (!seedOrder.contains(doc.getId())) {
             seedOrder.add(0, doc.getId());
           }
         }
+        publishCatalogToRedis();
       }
       return docs.size();
     } catch (Exception ex) {
       log.warn("Could not hydrate schemes from Firestore ({})", ex.getMessage());
       return 0;
+    }
+  }
+
+  private Map<String, Object> sanitizeFirestoreMap(Map<String, Object> raw) {
+    Map<String, Object> clean = new LinkedHashMap<>();
+    if (raw == null) {
+      return clean;
+    }
+    for (Map.Entry<String, Object> entry : raw.entrySet()) {
+      Object val = entry.getValue();
+      if (val instanceof Timestamp ts) {
+        clean.put(entry.getKey(), ts.toString());
+      } else {
+        clean.put(entry.getKey(), val);
+      }
+    }
+    return clean;
+  }
+
+  private void publishCatalogToRedis() {
+    if (!redisCacheService.isConfigured() || catalogCache.isEmpty()) {
+      return;
+    }
+    Map<String, Map<String, Object>> snapshot = new LinkedHashMap<>(catalogCache);
+    redisCacheService.putJson(REDIS_SCHEMES_KEY, snapshot, redisCacheService.schemesTtlSeconds());
+    lastRedisSyncMs = System.currentTimeMillis();
+  }
+
+  private void syncReplicaFromRedisIfNeeded() {
+    if (!redisCacheService.isConfigured()) {
+      return;
+    }
+    long now = System.currentTimeMillis();
+    if (now - lastRedisSyncMs < REPLICA_REDIS_SYNC_INTERVAL_MS) {
+      return;
+    }
+    lastRedisSyncMs = now;
+    Optional<Map<String, Map<String, Object>>> cached =
+        redisCacheService.getJson(
+            REDIS_SCHEMES_KEY, new TypeReference<Map<String, Map<String, Object>>>() {});
+    if (cached.isPresent() && !cached.get().isEmpty()) {
+      for (Map.Entry<String, Map<String, Object>> entry : cached.get().entrySet()) {
+        String id = entry.getKey();
+        Map<String, Object> scheme = entry.getValue();
+        if (id != null && !id.isBlank() && scheme != null) {
+          catalogCache.put(id, scheme);
+          if (!seedOrder.contains(id)) {
+            seedOrder.add(0, id);
+          }
+        }
+      }
+    } else if (!catalogCache.isEmpty()) {
+      publishCatalogToRedis();
     }
   }
 
@@ -224,6 +293,7 @@ public class SchemeCatalogService {
         log.warn("Failed persisting scheme {} to Firestore ({}); cached in memory.", id, ex.getMessage());
       }
     }
+    publishCatalogToRedis();
     return clean;
   }
 
@@ -331,6 +401,7 @@ public class SchemeCatalogService {
 
   public List<Map<String, Object>> listSchemes(
       String level, String state, String sector, String query) {
+    syncReplicaFromRedisIfNeeded();
     String normLevel = normalize(level);
     String normState = normalize(state);
     String normSector = normalize(sector);
@@ -389,6 +460,7 @@ public class SchemeCatalogService {
     if (id == null || id.isBlank()) {
       return Optional.empty();
     }
+    syncReplicaFromRedisIfNeeded();
     return Optional.ofNullable(catalogCache.get(id.trim()));
   }
 
@@ -397,6 +469,15 @@ public class SchemeCatalogService {
   }
 
   public Map<String, Object> getMonetizationConfig() {
+    Optional<Map<String, Object>> cached =
+        redisCacheService.getJson(
+            REDIS_MONETIZATION_KEY, new TypeReference<Map<String, Object>>() {});
+    if (cached.isPresent() && !cached.get().isEmpty()) {
+      Map<String, Object> hit = new LinkedHashMap<>(cached.get());
+      hit.put("cache", "redis");
+      return hit;
+    }
+
     Map<String, Object> config = new LinkedHashMap<>();
     config.put("plusPriceInr", 49);
     config.put("plusYearlyInr", 399);
@@ -435,6 +516,8 @@ public class SchemeCatalogService {
         log.warn("Could not read app_config/monetization from Firestore ({})", ex.getMessage());
       }
     }
+
+    redisCacheService.putJson(REDIS_MONETIZATION_KEY, config, redisCacheService.configTtlSeconds());
     return config;
   }
 

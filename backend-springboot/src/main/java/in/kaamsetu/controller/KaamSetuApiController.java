@@ -1,7 +1,9 @@
 package in.kaamsetu.controller;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import in.kaamsetu.service.DocumentStorageService;
 import in.kaamsetu.service.GeminiService;
+import in.kaamsetu.service.RedisCacheService;
 import in.kaamsetu.service.SchemeCatalogService;
 import in.kaamsetu.service.SchemeSyncScheduler;
 import in.kaamsetu.service.SchemeVectorService;
@@ -11,13 +13,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -38,10 +38,6 @@ public class KaamSetuApiController {
 
   private static final Set<String> ALLOWED_MIME =
       Set.of("image/jpeg", "image/png", "image/webp", "application/pdf");
-  private static final long DISCOVER_WINDOW_MS = 10 * 60 * 1000L;
-  private static final int DISCOVER_MAX_PER_WINDOW = 8;
-  private final ConcurrentHashMap<String, Deque<Long>> discoverRateBuckets =
-      new ConcurrentHashMap<>();
 
   private final GeminiService geminiService;
   private final SchemeCatalogService schemeCatalogService;
@@ -50,6 +46,7 @@ public class KaamSetuApiController {
   private final VoiceSessionTokenService voiceTokenService;
   private final SessionPersistenceService sessionPersistenceService;
   private final DocumentStorageService documentStorageService;
+  private final RedisCacheService redisCacheService;
   private final String syncJobSecret;
 
   public KaamSetuApiController(
@@ -60,6 +57,7 @@ public class KaamSetuApiController {
       VoiceSessionTokenService voiceTokenService,
       SessionPersistenceService sessionPersistenceService,
       DocumentStorageService documentStorageService,
+      RedisCacheService redisCacheService,
       @Value("${kaamsetu.sync.job-secret:}") String syncJobSecret) {
     this.geminiService = geminiService;
     this.schemeCatalogService = schemeCatalogService;
@@ -68,6 +66,7 @@ public class KaamSetuApiController {
     this.voiceTokenService = voiceTokenService;
     this.sessionPersistenceService = sessionPersistenceService;
     this.documentStorageService = documentStorageService;
+    this.redisCacheService = redisCacheService;
     this.syncJobSecret = syncJobSecret == null ? "" : syncJobSecret.trim();
   }
 
@@ -81,6 +80,9 @@ public class KaamSetuApiController {
     status.put("schemeCount", schemeCatalogService.count());
     status.put("schemeCatalogStorage", schemeCatalogService.storageMode());
     status.put("persistence", sessionPersistenceService.storageMode());
+    status.put("redis", redisCacheService.status());
+    status.put(
+        "rateLimiter", redisCacheService.isConnected() ? "redis-distributed" : "local-memory");
     status.put("documentStorage", documentStorageService.isGcsActive() ? "gcs-transient" : "transient-memory");
     return status;
   }
@@ -123,7 +125,12 @@ public class KaamSetuApiController {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "Enter a Central or State scheme name to discover and sync.");
     }
-    enforceDiscoverRateLimit(request);
+    enforceRateLimit(
+        request,
+        "discover",
+        8,
+        600,
+        "Too many live AI scheme searches right now. Please wait a few minutes and try again.");
     String safeQuery = body.query().trim();
     if (safeQuery.length() > 120) {
       safeQuery = safeQuery.substring(0, 120);
@@ -141,24 +148,21 @@ public class KaamSetuApiController {
     return discovered;
   }
 
-  private void enforceDiscoverRateLimit(HttpServletRequest request) {
+  private void enforceRateLimit(
+      HttpServletRequest request,
+      String bucket,
+      int maxRequests,
+      long windowSeconds,
+      String errorMessage) {
     String forwarded = request.getHeader("X-Forwarded-For");
     String clientIp =
         (forwarded != null && !forwarded.isBlank())
             ? forwarded.split(",")[0].trim()
             : (request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown");
-    long now = System.currentTimeMillis();
-    Deque<Long> timestamps = discoverRateBuckets.computeIfAbsent(clientIp, k -> new ArrayDeque<>());
-    synchronized (timestamps) {
-      while (!timestamps.isEmpty() && now - timestamps.peekFirst() >= DISCOVER_WINDOW_MS) {
-        timestamps.pollFirst();
-      }
-      if (timestamps.size() >= DISCOVER_MAX_PER_WINDOW) {
-        throw new ResponseStatusException(
-            HttpStatus.TOO_MANY_REQUESTS,
-            "Too many live AI scheme searches right now. Please wait a few minutes and try again.");
-      }
-      timestamps.addLast(now);
+    boolean allowed =
+        redisCacheService.tryConsumeRateLimit(bucket, clientIp, maxRequests, windowSeconds);
+    if (!allowed) {
+      throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, errorMessage);
     }
   }
 
@@ -304,10 +308,18 @@ public class KaamSetuApiController {
       String checklistSummary) {}
 
   @PostMapping("/voice-ask")
-  public Map<String, Object> voiceAsk(@RequestBody VoiceAskRequest body) {
+  public Map<String, Object> voiceAsk(
+      HttpServletRequest request, @RequestBody VoiceAskRequest body) {
     if (body == null || body.question() == null || body.question().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please provide a question.");
     }
+    enforceRateLimit(
+        request,
+        "voice_ask",
+        30,
+        60,
+        "Too many voice questions right now. Please wait a moment and try again.");
+
     Map<String, Object> resolved = schemeVectorService.resolveQuestion(
         body.question(), body.languageName(), body.schemeName());
     if (Boolean.TRUE.equals(resolved.get("answeredDirectly"))) {
@@ -319,12 +331,32 @@ public class KaamSetuApiController {
       direct.put("tokensUsed", 0);
       return direct;
     }
-    return geminiService.voiceAsk(
-        body.question(),
-        body.languageName(),
-        body.schemeName(),
-        body.schemePortal(),
-        body.checklistSummary());
+
+    String cacheKey =
+        "ai:voice:"
+            + redisCacheService.sha256Key(
+                body.schemeName(), body.languageName(), body.question(), body.checklistSummary());
+    Optional<Map<String, Object>> cached =
+        redisCacheService.getJson(cacheKey, new TypeReference<Map<String, Object>>() {});
+    if (cached.isPresent()) {
+      Map<String, Object> hit = new LinkedHashMap<>(cached.get());
+      hit.put("cacheHit", true);
+      hit.put("source", "redis-cache");
+      hit.put("tokensUsed", 0);
+      return hit;
+    }
+
+    Map<String, Object> result =
+        geminiService.voiceAsk(
+            body.question(),
+            body.languageName(),
+            body.schemeName(),
+            body.schemePortal(),
+            body.checklistSummary());
+    if (result != null && result.get("privacyWarning") == null && result.get("answer") != null) {
+      redisCacheService.putJson(cacheKey, result, redisCacheService.aiCacheTtlSeconds());
+    }
+    return result;
   }
 
   public record ChatRequest(
@@ -336,10 +368,17 @@ public class KaamSetuApiController {
       String checklistSummary) {}
 
   @PostMapping("/chat")
-  public Map<String, Object> chat(@RequestBody ChatRequest body) {
+  public Map<String, Object> chat(HttpServletRequest request, @RequestBody ChatRequest body) {
     if (body == null || body.message() == null || body.message().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message cannot be empty.");
     }
+    enforceRateLimit(
+        request,
+        "chat",
+        30,
+        60,
+        "Too many chat messages right now. Please wait a moment and try again.");
+
     Map<String, Object> resolved = schemeVectorService.resolveQuestion(
         body.message(), body.languageName(), body.schemeName());
     if (Boolean.TRUE.equals(resolved.get("answeredDirectly"))) {
@@ -367,7 +406,8 @@ public class KaamSetuApiController {
       String languageName) {}
 
   @PostMapping("/extract-document")
-  public Map<String, Object> extractDocument(@RequestBody ExtractDocumentRequest body) {
+  public Map<String, Object> extractDocument(
+      HttpServletRequest request, @RequestBody ExtractDocumentRequest body) {
     if (body == null || body.base64Data() == null || body.base64Data().isBlank()
         || body.mimeType() == null || body.mimeType().isBlank()) {
       throw new ResponseStatusException(
@@ -377,6 +417,13 @@ public class KaamSetuApiController {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "Please upload a PDF, JPG, PNG, or WEBP document.");
     }
+    enforceRateLimit(
+        request,
+        "extract_doc",
+        10,
+        600,
+        "Too many document scans right now. Please wait a few minutes and try again.");
+
     DocumentStorageService.TransientHandle staged = documentStorageService.stageTransientDocument(
         body.base64Data(), body.mimeType(), body.fileName());
     try {
@@ -394,11 +441,36 @@ public class KaamSetuApiController {
   public record VerifyOfficialRequest(String schemeName, String portalUrl, String languageName) {}
 
   @PostMapping("/verify-official")
-  public Map<String, Object> verifyOfficial(@RequestBody VerifyOfficialRequest body) {
+  public Map<String, Object> verifyOfficial(
+      HttpServletRequest request, @RequestBody VerifyOfficialRequest body) {
     if (body == null || body.schemeName() == null || body.schemeName().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Scheme name is required.");
     }
-    return geminiService.verifyOfficial(body.schemeName(), body.portalUrl(), body.languageName());
+    enforceRateLimit(
+        request,
+        "verify_official",
+        15,
+        600,
+        "Too many official verification requests right now. Please wait a moment and try again.");
+
+    String cacheKey =
+        "ai:verify:"
+            + redisCacheService.sha256Key(body.schemeName(), body.portalUrl(), body.languageName());
+    Optional<Map<String, Object>> cached =
+        redisCacheService.getJson(cacheKey, new TypeReference<Map<String, Object>>() {});
+    if (cached.isPresent()) {
+      Map<String, Object> hit = new LinkedHashMap<>(cached.get());
+      hit.put("cacheHit", true);
+      hit.put("source", "redis-cache");
+      return hit;
+    }
+
+    Map<String, Object> result =
+        geminiService.verifyOfficial(body.schemeName(), body.portalUrl(), body.languageName());
+    if (result != null && result.get("summary") != null) {
+      redisCacheService.putJson(cacheKey, result, redisCacheService.verifyTtlSeconds());
+    }
+    return result;
   }
 
   public record TtsRequest(String text, String language) {}

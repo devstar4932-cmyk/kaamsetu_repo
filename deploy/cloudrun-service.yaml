@@ -30,6 +30,18 @@ spec:
               value: ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00
             - name: GCS_BUCKET_NAME
               value: YOUR_TRANSIENT_GCS_BUCKET
+            # Google Cloud Memorystore for Redis (attach Direct VPC egress / Serverless VPC Connector)
+            - name: REDIS_HOST
+              value: YOUR_MEMORYSTORE_REDIS_IP
+            - name: REDIS_PORT
+              value: "6379"
+            - name: REDIS_SSL
+              value: "true"
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kaamsetu-redis-password
+                  key: latest
             - name: GEMINI_API_KEY
               valueFrom:
                 secretKeyRef:

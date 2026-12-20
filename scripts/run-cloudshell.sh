@@ -29,6 +29,7 @@ fi
 
 PIDS=()
 DOCKER_BACKEND=""
+DOCKER_REDIS=""
 
 cleanup() {
   echo ""
@@ -39,8 +40,32 @@ cleanup() {
   if [[ -n "$DOCKER_BACKEND" ]]; then
     docker rm -f "$DOCKER_BACKEND" >/dev/null 2>&1 || true
   fi
+  if [[ -n "$DOCKER_REDIS" ]]; then
+    docker rm -f "$DOCKER_REDIS" >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT INT TERM
+
+# 0. Start local Redis 7 cache container when REDIS_HOST is not already provided
+if [[ -z "${REDIS_HOST:-}" ]] && command -v docker >/dev/null 2>&1; then
+  echo "▶ Starting Redis 7 cache on 127.0.0.1:6379..."
+  DOCKER_REDIS="kaamsetu-redis-cloudshell"
+  docker rm -f "$DOCKER_REDIS" >/dev/null 2>&1 || true
+  docker run -d --rm --name "$DOCKER_REDIS" \
+    --network=host \
+    redis:7-alpine \
+    redis-server --bind 127.0.0.1 --port 6379 --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" >/dev/null
+  export REDIS_HOST="127.0.0.1"
+  export REDIS_PORT="6379"
+  export REDIS_SSL="false"
+  for _ in $(seq 1 10); do
+    if docker exec "$DOCKER_REDIS" redis-cli ping 2>/dev/null | grep -q PONG; then
+      echo "✅ Redis 7 cache is ready!"
+      break
+    fi
+    sleep 1
+  done
+fi
 
 # 1. Start Java 21 Spring Boot backend on port 8080
 echo "▶ Starting Java 21 Spring Boot backend on port 8080..."
@@ -75,6 +100,10 @@ elif command -v docker >/dev/null 2>&1; then
     -e FIRESTORE_DATABASE_ID="$FIRESTORE_DATABASE_ID" \
     -e VOICE_SESSION_SECRET="${VOICE_SESSION_SECRET:-}" \
     -e SYNC_JOB_SECRET="${SYNC_JOB_SECRET:-}" \
+    -e REDIS_HOST="${REDIS_HOST:-}" \
+    -e REDIS_PORT="${REDIS_PORT:-6379}" \
+    -e REDIS_PASSWORD="${REDIS_PASSWORD:-}" \
+    -e REDIS_SSL="${REDIS_SSL:-false}" \
     "${ADC_ARGS[@]}" \
     kaamsetu-spring-cloudshell &
   PIDS+=($!)

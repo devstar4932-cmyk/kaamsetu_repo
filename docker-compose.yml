@@ -13,12 +13,48 @@
 # ==============================================================================
 
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: kaamsetu-redis
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --save "" --requirepass "$$REDIS_PASSWORD"
+        else
+          exec redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --save ""
+        fi
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "if [ -n \"$$REDIS_PASSWORD\" ]; then REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping; else redis-cli ping; fi | grep -q PONG",
+        ]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 300M
+    networks:
+      - kaamsetu-net
+
   backend:
     build:
       context: ./backend-springboot
       dockerfile: Dockerfile
     image: kaamsetu-backend-spring:local
     container_name: kaamsetu-backend
+    depends_on:
+      redis:
+        condition: service_healthy
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     environment:
@@ -29,6 +65,10 @@ services:
       GCP_PROJECT_ID: "${GCP_PROJECT_ID:-geminisprints26pnq-4932}"
       FIRESTORE_DATABASE_ID: "${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}"
       GCS_BUCKET_NAME: "${GCS_BUCKET_NAME:-}"
+      REDIS_HOST: "${REDIS_HOST:-redis}"
+      REDIS_PORT: "${REDIS_PORT:-6379}"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+      REDIS_SSL: "${REDIS_SSL:-false}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:5173}"
       GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS:-}"
     healthcheck:
@@ -117,6 +157,9 @@ services:
       target: runtime
     image: kaamsetu-cloudrun:local
     container_name: kaamsetu-cloudrun
+    depends_on:
+      redis:
+        condition: service_healthy
     ports:
       - "${CLOUDRUN_PORT:-8082}:8080"
     environment:
@@ -126,6 +169,10 @@ services:
       GCP_PROJECT_ID: "${GCP_PROJECT_ID:-geminisprints26pnq-4932}"
       FIRESTORE_DATABASE_ID: "${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}"
       GCS_BUCKET_NAME: "${GCS_BUCKET_NAME:-}"
+      REDIS_HOST: "${REDIS_HOST:-redis}"
+      REDIS_PORT: "${REDIS_PORT:-6379}"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+      REDIS_SSL: "${REDIS_SSL:-false}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:8082,http://localhost:3001}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
