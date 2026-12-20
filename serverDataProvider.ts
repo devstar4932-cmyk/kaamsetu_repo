@@ -1050,6 +1050,7 @@ export class KaamSetuDataOrchestrator {
     postgresSynced: boolean;
     firestorePulled: boolean;
   }> {
+    this.bootHydrated = true;
     if (params.mode !== undefined) {
       this.requestedMode = normalizeDataProviderMode(params.mode);
     }

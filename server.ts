@@ -27,13 +27,36 @@ const isProduction = process.env.NODE_ENV === 'production';
 const apiOnlyMode = String(process.env.API_ONLY || '').toLowerCase() === 'true';
 
 // Strict CORS origin allowlist for independently deployed Citizen & Admin frontends (never '*')
-const DEFAULT_DEV_ORIGINS = 'http://localhost:3000,http://localhost:3001,http://localhost:5173';
+const DEFAULT_DEV_ORIGINS =
+  'http://localhost:3000,http://localhost:3001,http://localhost:4173,http://localhost:5173,' +
+  'http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:4173,http://127.0.0.1:5173';
 const ALLOWED_CORS_ORIGINS = new Set(
-  (process.env.CORS_ALLOWED_ORIGINS || (isProduction ? '' : DEFAULT_DEV_ORIGINS))
+  [
+    process.env.CORS_ALLOWED_ORIGINS || (isProduction ? '' : DEFAULT_DEV_ORIGINS),
+    process.env.APP_URL || '',
+    process.env.ADMIN_APP_URL || '',
+    process.env.CITIZEN_APP_URL || '',
+  ]
+    .join(',')
     .split(',')
     .map((o) => o.trim().replace(/\/+$/, ''))
     .filter((o) => /^https?:\/\/[^/\s]+$/i.test(o))
 );
+
+function isOriginAllowed(origin: string): boolean {
+  if (!origin) return false;
+  if (ALLOWED_CORS_ORIGINS.has(origin)) return true;
+  if (!isProduction && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d{2,5})?$/i.test(origin)) {
+    return true;
+  }
+  if (/^https:\/\/[a-z0-9-]+-[a-z0-9-]+\.cloudshell\.dev$/i.test(origin)) {
+    return true;
+  }
+  if (/^https:\/\/ais-(dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(origin)) {
+    return true;
+  }
+  return false;
+}
 
 // Ephemeral per-boot HMAC secret for minting short-lived voice session tokens
 const VOICE_TOKEN_SECRET = process.env.VOICE_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -175,7 +198,7 @@ async function startServer() {
     const originHeader = typeof req.headers.origin === 'string'
       ? req.headers.origin.trim().replace(/\/+$/, '')
       : '';
-    if (originHeader && ALLOWED_CORS_ORIGINS.has(originHeader)) {
+    if (originHeader && isOriginAllowed(originHeader)) {
       res.setHeader('Access-Control-Allow-Origin', originHeader);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');

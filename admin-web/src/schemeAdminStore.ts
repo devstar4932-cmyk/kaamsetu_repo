@@ -11,7 +11,7 @@ import {
   writeBatch,
   type DocumentData,
 } from 'firebase/firestore';
-import { apiUrl } from './api';
+import { fetchAdminApi } from './api';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import type { GroundedSource, SchemeDefinition, SchemeSector } from './types';
 
@@ -255,7 +255,7 @@ export async function seedCatalogIntoFirestore(): Promise<{
   const existingInDb = await loadSchemesFromFirestore();
   const existingIds = new Set(existingInDb.map((s) => normalizeSchemeId(s.id)));
 
-  const res = await fetch(apiUrl('/api/schemes'));
+  const res = await fetchAdminApi('/api/schemes');
   if (!res.ok) {
     throw new Error(`Failed to fetch baseline schemes from backend (${res.status}).`);
   }
@@ -297,7 +297,7 @@ export async function discoverAndSyncScheme(
     throw new Error('Owner Admin sign-in required to save discovered schemes.');
   }
 
-  const res = await fetch(apiUrl('/api/schemes/discover'), {
+  const res = await fetchAdminApi('/api/schemes/discover', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: schemeQuery, stateName }),
@@ -344,7 +344,7 @@ export async function runDeltaMidnightSync(existingSchemes: SchemeDefinition[]):
   }
 
   const existingIds = existingSchemes.map((s) => normalizeSchemeId(s.id));
-  const res = await fetch(apiUrl('/api/jobs/sync-schemes'), {
+  const res = await fetchAdminApi('/api/jobs/sync-schemes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ existingIds, maxNew: 3 }),

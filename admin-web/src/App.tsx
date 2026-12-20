@@ -37,7 +37,7 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { apiUrl, getApiBaseUrl, getCitizenAppUrl } from './api';
+import { fetchAdminApi, getApiBaseUrl, getCitizenAppUrl } from './api';
 import { formatAdminAuthError, type AdminAuthErrorInfo } from './authErrors';
 import { auth, firebaseProjectId, googleProvider } from './firebase';
 import {
@@ -237,7 +237,7 @@ export default function App() {
         loadSchemeVectorsFromFirestore().catch(() => new Map<string, SchemeVectorRecord>()),
         loadSyncMetadata(),
         loadMonetizationConfig(),
-        fetch(apiUrl('/api/payments/config'))
+        fetchAdminApi('/api/payments/config')
           .then(async (res) => (res.ok ? ((await res.json()) as Record<string, unknown>) : null))
           .catch(() => null),
         loadNotificationLogs(),

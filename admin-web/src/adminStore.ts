@@ -12,7 +12,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { apiUrl } from './api';
+import { fetchAdminApi } from './api';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   DEFAULT_MONETIZATION_CONFIG,
@@ -693,7 +693,7 @@ export async function fetchNotificationBackendStatus(): Promise<NotificationBack
   if (!user || !user.emailVerified) return null;
   try {
     const idToken = await user.getIdToken();
-    const res = await fetch(apiUrl('/api/admin/notifications/status'), {
+    const res = await fetchAdminApi('/api/admin/notifications/status', {
       headers: {
         Accept: 'application/json',
         Authorization: `Bearer ${idToken}`,
@@ -746,7 +746,7 @@ export async function dispatchAdminNotifications(params: {
     throw new Error('Owner admin sign-in required.');
   }
   const idToken = await user.getIdToken();
-  const res = await fetch(apiUrl('/api/admin/notifications/send'), {
+  const res = await fetchAdminApi('/api/admin/notifications/send', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -991,7 +991,7 @@ export async function fetchDataProviderStatus(
 ): Promise<DataProviderStatusReport | null> {
   try {
     const qs = forceProbe ? '?probe=1' : '';
-    const res = await fetch(apiUrl(`/api/data-provider/status${qs}`), {
+    const res = await fetchAdminApi(`/api/data-provider/status${qs}`, {
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) return null;
@@ -1023,7 +1023,7 @@ export async function syncAllDataProviders(params: {
     throw new Error('Owner admin sign-in required to sync data engines.');
   }
   const idToken = await user.getIdToken();
-  const res = await fetch(apiUrl('/api/admin/data-provider/sync'), {
+  const res = await fetchAdminApi('/api/admin/data-provider/sync', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
