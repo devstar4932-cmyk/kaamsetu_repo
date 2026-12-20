@@ -10,6 +10,12 @@ export interface MobileStrings {
     voice: string;
     report: string;
   };
+  stepHeader: {
+    step1: string;
+    step2: string;
+    step3: string;
+    step4: string;
+  };
   home: {
     heroTitle: string;
     heroSub: string;
@@ -28,6 +34,14 @@ export interface MobileStrings {
     liveCatalogBadge: string;
     offlineBadge: string;
     retrySync: string;
+    prepareBtn: string;
+    clearBtn: string;
+    noSchemeSelected: string;
+    noActiveSession: string;
+    noActiveSessionSub: string;
+    backendUrlBtn: string;
+    backendUrlSave: string;
+    backendUrlReset: string;
   };
   directory: {
     heading: string;
@@ -39,6 +53,29 @@ export interface MobileStrings {
     prepareNow: string;
     refresh: string;
     emptyState: string;
+    stateLabel: string;
+    allStates: string;
+    sectorLabel: string;
+    resetFilters: string;
+    verifiedLabel: string;
+    searchAiBtn: string;
+  };
+  intake: {
+    heading: string;
+    questionOfTpl: string;
+    whyWeAsk: string;
+    previous: string;
+    skip: string;
+    next: string;
+    generateReport: string;
+    snapshotTitle: string;
+    inProgress: string;
+    current: string;
+    answered: string;
+    nextBadge: string;
+    pending: string;
+    haveDoc: string;
+    uploadDocBtn: string;
   };
   document: {
     heading: string;
@@ -50,6 +87,14 @@ export interface MobileStrings {
     reviewTitle: string;
     confirmCheckbox: string;
     confirmButton: string;
+    trySample: string;
+    discardDoc: string;
+    listenExcerpt: string;
+    stopExcerpt: string;
+    categoryLabel: string;
+    vaultTitle: string;
+    vaultEmpty: string;
+    loadVault: string;
   };
   voice: {
     tapMicPrefix: string;
@@ -64,6 +109,7 @@ export interface MobileStrings {
     statusReady: string;
     statusConfirm: string;
     statusMissing: string;
+    statusNotChecked: string;
   };
   report: {
     heading: string;
@@ -73,10 +119,18 @@ export interface MobileStrings {
     ready: string;
     needsConfirm: string;
     missing: string;
+    notChecked: string;
     verifyTitle: string;
     verifySub: string;
     verifyBtn: string;
     openPortalPrefix: string;
+    nextStepsTitle: string;
+    editAnswers: string;
+    reviewPaper: string;
+    copyReport: string;
+    copied: string;
+    startNewCheck: string;
+    verifiedBadge: string;
   };
   plans: {
     heading: string;
@@ -93,6 +147,8 @@ export interface MobileStrings {
     docScans: string;
     voiceQuestions: string;
     backHome: string;
+    saveContactBtn: string;
+    contactSaved: string;
   };
 }
 
@@ -102,6 +158,12 @@ const EN: MobileStrings = {
     'Independent AI assistant — not a government app. Never asks for Aadhaar, bank numbers, or OTPs.',
   plansButton: 'Plans',
   tabs: { home: 'Home', schemes: 'Schemes', voice: 'Voice', report: 'Report' },
+  stepHeader: {
+    step1: 'Understand',
+    step2: 'Share details',
+    step3: 'Review',
+    step4: 'Get checklist',
+  },
   home: {
     heroTitle: 'Prepare with confidence',
     heroSub:
@@ -118,9 +180,18 @@ const EN: MobileStrings = {
     scanPaper: 'Scan paper',
     popularSchemes: 'Featured schemes',
     viewAll: 'View all',
-    liveCatalogBadge: 'Live DB synced',
-    offlineBadge: 'Offline sample',
+    liveCatalogBadge: 'Live synced',
+    offlineBadge: 'Offline bundle',
     retrySync: 'Retry sync',
+    prepareBtn: 'Prepare',
+    clearBtn: 'Clear',
+    noSchemeSelected: 'No scheme selected',
+    noActiveSession: 'No active scheme session',
+    noActiveSessionSub:
+      'Ask by voice across all schemes, or tap Prepare on any scheme below to begin a guided checklist.',
+    backendUrlBtn: 'Server URL',
+    backendUrlSave: 'Save & Sync',
+    backendUrlReset: 'Reset',
   },
   directory: {
     heading: 'Central & State Schemes',
@@ -131,7 +202,30 @@ const EN: MobileStrings = {
     vectorBadge: 'Vector DB · 0 AI tokens',
     prepareNow: 'Prepare now',
     refresh: 'Refresh',
-    emptyState: 'No matching schemes found. Try another keyword or state.',
+    emptyState: 'No matching schemes found. Try another keyword, state, or sector.',
+    stateLabel: 'State / UT',
+    allStates: 'All 28 States & 8 UTs',
+    sectorLabel: 'Sector',
+    resetFilters: 'Reset filters',
+    verifiedLabel: 'Verified',
+    searchAiBtn: 'Search live with AI & add',
+  },
+  intake: {
+    heading: 'Guided Preparation',
+    questionOfTpl: 'Question {current} of {total}',
+    whyWeAsk: 'Why we ask',
+    previous: 'Previous',
+    skip: 'Skip for now',
+    next: 'Next question',
+    generateReport: 'Generate checklist',
+    snapshotTitle: 'Live Preparation Snapshot',
+    inProgress: 'In progress',
+    current: 'Current',
+    answered: 'Answered',
+    nextBadge: 'Next',
+    pending: 'Not answered yet',
+    haveDoc: 'Have a photo or PDF of your paper?',
+    uploadDocBtn: 'Upload PDF / photo instead',
   },
   document: {
     heading: 'Document Confirmation',
@@ -143,10 +237,18 @@ const EN: MobileStrings = {
     reviewTitle: 'Review & edit extracted details',
     confirmCheckbox: 'I checked these details against my original paper.',
     confirmButton: 'Confirm & open readiness report',
+    trySample: 'Try sample paper',
+    discardDoc: 'Discard / Replace',
+    listenExcerpt: 'Listen summary',
+    stopExcerpt: 'Stop audio',
+    categoryLabel: 'Document Category',
+    vaultTitle: 'Document Vault (Save for Future Schemes)',
+    vaultEmpty: 'No saved papers yet. Scan or load a sample to save non-sensitive fields.',
+    loadVault: 'Use',
   },
   voice: {
     tapMicPrefix: 'Tap mic & ask in',
-    micSub: 'Zero-token Vector DB + Spring Boot Gemini. Never share Aadhaar, bank numbers, or OTPs.',
+    micSub: 'Zero-token Vector DB + Live Backend AI. Never share Aadhaar, bank numbers, or OTPs.',
     askPlaceholderPrefix: 'Ask in',
     youAsked: 'YOU ASKED',
     answerHeading: 'Answer',
@@ -157,19 +259,28 @@ const EN: MobileStrings = {
     statusReady: 'Ready',
     statusConfirm: 'Confirm',
     statusMissing: 'Missing',
+    statusNotChecked: 'Unchecked',
   },
   report: {
     heading: 'Readiness Report',
     listen: 'Listen',
     stop: 'Stop',
-    share: 'Share checklist',
+    share: 'Share',
     ready: 'Ready',
     needsConfirm: 'Needs confirmation',
     missing: 'Missing',
+    notChecked: 'Not checked yet',
     verifyTitle: 'Verify latest official rules',
-    verifySub: 'Runs a live grounded search via Spring Boot to confirm recent .gov.in notices.',
+    verifySub: 'Runs a live grounded search via backend to confirm recent .gov.in notices.',
     verifyBtn: 'Check official portal updates',
     openPortalPrefix: 'Open official portal',
+    nextStepsTitle: 'Prioritized Next Steps',
+    editAnswers: 'Edit answers',
+    reviewPaper: 'Review paper',
+    copyReport: 'Copy',
+    copied: 'Copied',
+    startNewCheck: 'Start new check',
+    verifiedBadge: 'Verified',
   },
   plans: {
     heading: 'KaamSetu Plans',
@@ -177,7 +288,7 @@ const EN: MobileStrings = {
     monthly: 'Monthly',
     yearly: 'Yearly (Save)',
     currentPlan: 'Active Plan',
-    activatePlan: 'Upgrade Plan (Test)',
+    activatePlan: 'Upgrade Plan',
     switchFree: 'Switch to Free',
     freeTitle: 'Free Citizen',
     plusTitle: 'KaamSetu Plus',
@@ -186,6 +297,8 @@ const EN: MobileStrings = {
     docScans: 'Document scans',
     voiceQuestions: 'Voice questions',
     backHome: 'Back to Home',
+    saveContactBtn: 'Save contact preferences',
+    contactSaved: 'Contact preferences saved on this device.',
   },
 };
 
@@ -195,6 +308,12 @@ const HI: MobileStrings = {
     'स्वतंत्र AI सहायक — सरकारी ऐप नहीं है। आधार, बैंक खाता संख्या या OTP कभी नहीं मांगता।',
   plansButton: 'प्लान्स',
   tabs: { home: 'होम', schemes: 'योजनाएँ', voice: 'आवाज़', report: 'रिपोर्ट' },
+  stepHeader: {
+    step1: 'समझें',
+    step2: 'जानकारी दें',
+    step3: 'जांचें',
+    step4: 'रिपोर्ट पाएं',
+  },
   home: {
     heroTitle: 'आत्मविश्वास से कागज़ात तैयार करें',
     heroSub:
@@ -211,9 +330,18 @@ const HI: MobileStrings = {
     scanPaper: 'कागज़ स्कैन',
     popularSchemes: 'प्रमुख योजनाएँ',
     viewAll: 'सभी देखें',
-    liveCatalogBadge: 'लाइव DB सिंक',
-    offlineBadge: 'ऑफ़लाइन नमूना',
+    liveCatalogBadge: 'लाइव सिंक',
+    offlineBadge: 'ऑफ़लाइन बंडल',
     retrySync: 'फिर सिंक करें',
+    prepareBtn: 'तैयारी करें',
+    clearBtn: 'साफ़ करें',
+    noSchemeSelected: 'कोई योजना चुनी नहीं गई',
+    noActiveSession: 'कोई सक्रिय योजना सत्र नहीं',
+    noActiveSessionSub:
+      'बोलकर किसी भी योजना के बारे में पूछें, या नीचे किसी योजना पर "तैयारी करें" दबाएँ।',
+    backendUrlBtn: 'सर्वर URL',
+    backendUrlSave: 'सेव व सिंक',
+    backendUrlReset: 'रीसेट',
   },
   directory: {
     heading: 'केंद्र और राज्य योजनाएँ',
@@ -224,7 +352,30 @@ const HI: MobileStrings = {
     vectorBadge: 'वेक्टर DB · 0 AI टोकन',
     prepareNow: 'तैयारी शुरू करें',
     refresh: 'रिफ्रेश',
-    emptyState: 'कोई मिलती योजना नहीं मिली। दूसरा शब्द या राज्य चुनें।',
+    emptyState: 'कोई मिलती योजना नहीं मिली। दूसरा शब्द, राज्य या क्षेत्र चुनें।',
+    stateLabel: 'राज्य / केंद्रशासित प्रदेश',
+    allStates: 'सभी 28 राज्य और 8 UT',
+    sectorLabel: 'क्षेत्र',
+    resetFilters: 'फ़िल्टर रीसेट',
+    verifiedLabel: 'सत्यापित',
+    searchAiBtn: 'AI से लाइव खोजें व जोड़ें',
+  },
+  intake: {
+    heading: 'चरणबद्ध तैयारी',
+    questionOfTpl: 'सवाल {current} / {total}',
+    whyWeAsk: 'यह क्यों पूछ रहे हैं',
+    previous: 'पिछला',
+    skip: 'छोड़ें',
+    next: 'अगला सवाल',
+    generateReport: 'रिपोर्ट बनाएँ',
+    snapshotTitle: 'लाइव तैयारी स्थिति',
+    inProgress: 'जारी है',
+    current: 'वर्तमान',
+    answered: 'उत्तर दिया',
+    nextBadge: 'अगला',
+    pending: 'उत्तर बाकी',
+    haveDoc: 'कागज़ की फोटो या PDF है?',
+    uploadDocBtn: 'फोटो / PDF अपलोड करें',
   },
   document: {
     heading: 'दस्तावेज़ पुष्टि',
@@ -236,10 +387,18 @@ const HI: MobileStrings = {
     reviewTitle: 'निकाले गए विवरण की जांच व सुधार करें',
     confirmCheckbox: 'मैंने अपने मूल कागज़ से इन विवरणों का मिलान कर लिया है।',
     confirmButton: 'पुष्टि करें और रिपोर्ट खोलें',
+    trySample: 'नमूना कागज़ आज़माएँ',
+    discardDoc: 'हटाएँ / बदलें',
+    listenExcerpt: 'सुनें',
+    stopExcerpt: 'रोकें',
+    categoryLabel: 'दस्तावेज़ श्रेणी',
+    vaultTitle: 'डॉक्यूमेंट वॉल्ट (भविष्य के लिए सहेजें)',
+    vaultEmpty: 'अभी कोई दस्तावेज़ सहेजा नहीं गया है।',
+    loadVault: 'उपयोग करें',
   },
   voice: {
     tapMicPrefix: 'माइक दबाएँ और पूछें:',
-    micSub: 'वेक्टर DB + Spring Boot Gemini। आधार, बैंक नंबर या OTP कभी साझा न करें।',
+    micSub: 'वेक्टर DB + लाइव AI। आधार, बैंक नंबर या OTP कभी साझा न करें।',
     askPlaceholderPrefix: 'सवाल लिखें',
     youAsked: 'आपने पूछा',
     answerHeading: 'उत्तर',
@@ -250,19 +409,28 @@ const HI: MobileStrings = {
     statusReady: 'तैयार',
     statusConfirm: 'जांचें',
     statusMissing: 'बाकी',
+    statusNotChecked: 'अजांचा',
   },
   report: {
     heading: 'तैयारी रिपोर्ट',
     listen: 'सुनें',
     stop: 'रोकें',
-    share: 'सूची साझा करें',
+    share: 'शेयर',
     ready: 'तैयार',
     needsConfirm: 'पुष्टि आवश्यक',
     missing: 'अनुपलब्ध',
+    notChecked: 'जांच बाकी',
     verifyTitle: 'ताज़ा आधिकारिक नियम जांचें',
-    verifySub: 'Spring Boot के ज़रिए .gov.in पोर्टल के नवीनतम नोटिस की पुष्टि करता है।',
+    verifySub: 'बैकएंड के ज़रिए .gov.in पोर्टल के नवीनतम नोटिस की पुष्टि करता है।',
     verifyBtn: 'आधिकारिक अपडेट जांचें',
     openPortalPrefix: 'आधिकारिक पोर्टल खोलें',
+    nextStepsTitle: 'अगले ज़रूरी कदम',
+    editAnswers: 'उत्तर बदलें',
+    reviewPaper: 'कागज़ देखें',
+    copyReport: 'कॉपी',
+    copied: 'कॉपी हो गया',
+    startNewCheck: 'नई जांच शुरू करें',
+    verifiedBadge: 'सत्यापित',
   },
   plans: {
     heading: 'KaamSetu प्लान्स',
@@ -270,7 +438,7 @@ const HI: MobileStrings = {
     monthly: 'मासिक',
     yearly: 'वार्षिक (बचत)',
     currentPlan: 'सक्रिय प्लान',
-    activatePlan: 'प्लान अपग्रेड करें (टेस्ट)',
+    activatePlan: 'प्लान अपग्रेड करें',
     switchFree: 'मुफ्त प्लान पर जाएं',
     freeTitle: 'फ्री सिटिजन',
     plusTitle: 'KaamSetu प्लस',
@@ -279,6 +447,8 @@ const HI: MobileStrings = {
     docScans: 'दस्तावेज़ स्कैन',
     voiceQuestions: 'आवाज़ सवाल',
     backHome: 'होम पर वापस',
+    saveContactBtn: 'संपर्क प्राथमिकता सहेजें',
+    contactSaved: 'संपर्क जानकारी इस डिवाइस पर सहेजी गई।',
   },
 };
 
@@ -298,6 +468,7 @@ const MR: MobileStrings = {
     browseTitle: 'केंद्र व राज्य योजना पहा',
     popularSchemes: 'प्रमुख योजना',
     viewAll: 'सर्व पहा',
+    prepareBtn: 'तयारी करा',
   },
   directory: {
     ...HI.directory,
@@ -309,7 +480,7 @@ const MR: MobileStrings = {
     heading: 'तयारी अहवाल',
     listen: 'ऐका',
     stop: 'थांबवा',
-    share: 'यादी शेअर करा',
+    share: 'शेअर करा',
   },
 };
 
@@ -327,6 +498,7 @@ const BN: MobileStrings = {
     browseTitle: 'কেন্দ্র ও রাজ্য প্রকল্প দেখুন',
     popularSchemes: 'জনপ্রিয় প্রকল্প',
     viewAll: 'সব দেখুন',
+    prepareBtn: 'প্রস্তুতি নিন',
   },
   directory: { ...EN.directory, heading: 'কেন্দ্র ও রাজ্য প্রকল্প', prepareNow: 'প্রস্তুতি নিন' },
   report: { ...EN.report, heading: 'প্রস্তুতি রিপোর্ট', listen: 'শুনুন', stop: 'থামুন' },
@@ -346,6 +518,7 @@ const TE: MobileStrings = {
     browseTitle: 'కేంద్ర & రాష్ట్ర పథకాలు చూడండి',
     popularSchemes: 'ప్రముఖ పథకాలు',
     viewAll: 'అన్నీ చూడండి',
+    prepareBtn: 'సిద్ధం చేయండి',
   },
   directory: { ...EN.directory, heading: 'కేంద్ర & రాష్ట్ర పథకాలు', prepareNow: 'సిద్ధం చేయండి' },
   report: { ...EN.report, heading: 'సిద్ధత నివేదిక', listen: 'వినండి', stop: 'ఆపండి' },
@@ -365,6 +538,7 @@ const TA: MobileStrings = {
     browseTitle: 'மத்திய & மாநில திட்டங்கள்',
     popularSchemes: 'முக்கிய திட்டங்கள்',
     viewAll: 'அனைத்தும்',
+    prepareBtn: 'தயார் செய்',
   },
   directory: { ...EN.directory, heading: 'மத்திய & மாநில திட்டங்கள்', prepareNow: 'தயார் செய்' },
   report: { ...EN.report, heading: 'தயார்நிலை அறிக்கை', listen: 'கேளுங்கள்', stop: 'நிறுத்து' },
@@ -384,6 +558,7 @@ const KN: MobileStrings = {
     browseTitle: 'ಕೇಂದ್ರ ಮತ್ತು ರಾಜ್ಯ ಯೋಜನೆಗಳು',
     popularSchemes: 'ಪ್ರಮುಖ ಯೋಜನೆಗಳು',
     viewAll: 'ಎಲ್ಲಾ ನೋಡಿ',
+    prepareBtn: 'ಸಿದ್ಧಪಡಿಸಿ',
   },
   directory: { ...EN.directory, heading: 'ಕೇಂದ್ರ ಮತ್ತು ರಾಜ್ಯ ಯೋಜನೆಗಳು', prepareNow: 'ಸಿದ್ಧಪಡಿಸಿ' },
   report: { ...EN.report, heading: 'ಸಿದ್ಧತಾ ವರದಿ', listen: 'ಕೇಳಿ', stop: 'ನಿಲ್ಲಿಸಿ' },
@@ -403,6 +578,7 @@ const GU: MobileStrings = {
     browseTitle: 'કેન્દ્ર અને રાજ્ય યોજનાઓ જુઓ',
     popularSchemes: 'મુખ્ય યોજનાઓ',
     viewAll: 'બધું જુઓ',
+    prepareBtn: 'તૈયારી કરો',
   },
   directory: { ...EN.directory, heading: 'કેન્દ્ર અને રાજ્ય યોજનાઓ', prepareNow: 'તૈયારી કરો' },
   report: { ...EN.report, heading: 'તૈયારી રિપોર્ટ', listen: 'સાંભળો', stop: 'રોકો' },

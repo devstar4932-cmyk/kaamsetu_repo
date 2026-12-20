@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,15 +12,26 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from '../theme';
-import { isSafeHttpUrl, type MobileScheme } from '../data/schemes';
+import {
+  isSafeHttpUrl,
+  MOBILE_INDIAN_STATES,
+  MOBILE_SECTORS,
+  searchMobileSchemesByVector,
+  type MobileScheme,
+  type MobileSchemeSector,
+} from '../data/schemes';
 import type { MobileStrings } from '../data/i18n';
 import { discoverScheme, vectorSearchSchemes } from '../api/client';
 
 interface DirectoryScreenProps {
   schemes: MobileScheme[];
   loadingCatalog: boolean;
+  initialQuery?: string;
   onRefreshCatalog: () => void;
-  onSelectScheme: (schemeId: string, destination: 'voice' | 'document' | 'report') => void;
+  onSelectScheme: (
+    schemeId: string,
+    destination: 'intake' | 'voice' | 'document' | 'report'
+  ) => void;
   onSchemeDiscovered?: (scheme: MobileScheme) => void;
   onCheckFeatureAccess?: (feature: 'scheme_discovery') => boolean;
   strings: MobileStrings;
@@ -28,14 +40,20 @@ interface DirectoryScreenProps {
 export function DirectoryScreen({
   schemes,
   loadingCatalog,
+  initialQuery = '',
   onRefreshCatalog,
   onSelectScheme,
   onSchemeDiscovered,
   onCheckFeatureAccess,
   strings,
 }: DirectoryScreenProps) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [level, setLevel] = useState<'all' | 'central' | 'state'>('all');
+  const [selectedState, setSelectedState] = useState<string>('all');
+  const [sector, setSector] = useState<MobileSchemeSector>('All');
+  const [stateModalOpen, setStateModalOpen] = useState(false);
+  const [stateSearch, setStateSearch] = useState('');
+
   const [vectorHits, setVectorHits] = useState<MobileScheme[] | null>(null);
   const [searchingVector, setSearchingVector] = useState(false);
   const [discovering, setDiscovering] = useState(false);
@@ -45,7 +63,13 @@ export function DirectoryScreen({
     sources: Array<{ url: string; title?: string }>;
   } | null>(null);
 
-  // Debounced zero-token Vector DB search against Spring Boot GET /api/vectors/search
+  useEffect(() => {
+    if (initialQuery) {
+      setQuery(initialQuery);
+    }
+  }, [initialQuery]);
+
+  // Debounced zero-token Vector DB search (backend `/api/vectors/search` + local offline TF-IDF fallback)
   useEffect(() => {
     const clean = query.trim();
     if (clean.length < 2) {
@@ -57,42 +81,75 @@ export function DirectoryScreen({
     let cancelled = false;
     const timer = setTimeout(() => {
       setSearchingVector(true);
-      void vectorSearchSchemes(clean, 15)
+      void vectorSearchSchemes(clean, 20)
         .then((res) => {
-          if (!cancelled) {
-            setVectorHits(res.hits.length > 0 ? res.hits.map((h) => h.scheme) : null);
+          if (cancelled) return;
+          if (res.hits.length > 0) {
+            setVectorHits(res.hits.map((h) => h.scheme));
+          } else {
+            const localHits = searchMobileSchemesByVector(clean, schemes, 20);
+            setVectorHits(localHits.length > 0 ? localHits.map((h) => h.scheme) : null);
           }
         })
         .catch(() => {
-          if (!cancelled) {
-            setVectorHits(null);
-          }
+          if (cancelled) return;
+          const localHits = searchMobileSchemesByVector(clean, schemes, 20);
+          setVectorHits(localHits.length > 0 ? localHits.map((h) => h.scheme) : null);
         })
         .finally(() => {
           if (!cancelled) {
             setSearchingVector(false);
           }
         });
-    }, 240);
+    }, 220);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, schemes]);
+
+  const activeStateObj = useMemo(
+    () =>
+      MOBILE_INDIAN_STATES.find((s) => s.code === selectedState) ?? MOBILE_INDIAN_STATES[0],
+    [selectedState]
+  );
+
+  const filteredStates = useMemo(() => {
+    const q = stateSearch.trim().toLowerCase();
+    if (!q) return MOBILE_INDIAN_STATES;
+    return MOBILE_INDIAN_STATES.filter(
+      (st) => st.name.toLowerCase().includes(q) || st.code.toLowerCase().includes(q)
+    );
+  }, [stateSearch]);
 
   const filtered = useMemo(() => {
     const baseList = vectorHits ?? schemes;
     const q = query.trim().toLowerCase();
     return baseList.filter((s) => {
       if (level !== 'all' && s.level !== level) return false;
+      if (selectedState !== 'all') {
+        if (s.level === 'state' && s.stateCode !== selectedState) return false;
+      }
+      if (sector !== 'All' && s.sector.toLowerCase() !== sector.toLowerCase()) return false;
       if (q && !vectorHits) {
         const hay = `${s.name} ${s.shortName} ${s.stateLabel} ${s.sector} ${s.summary} ${s.benefitLine || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [schemes, vectorHits, query, level]);
+  }, [schemes, vectorHits, query, level, selectedState, sector]);
+
+  const hasFilters =
+    level !== 'all' || selectedState !== 'all' || sector !== 'All' || query.trim().length > 0;
+
+  const resetAllFilters = () => {
+    setQuery('');
+    setLevel('all');
+    setSelectedState('all');
+    setSector('All');
+    setVectorHits(null);
+  };
 
   const openPortal = (url: string) => {
     if (isSafeHttpUrl(url)) {
@@ -110,7 +167,8 @@ export function DirectoryScreen({
     setDiscoverError(null);
     setDiscoveredInfo(null);
     try {
-      const res = await discoverScheme({ query: clean });
+      const stateName = selectedState !== 'all' ? activeStateObj.name : '';
+      const res = await discoverScheme({ query: clean, stateName });
       setDiscoveredInfo(res);
       setVectorHits(null);
       onSchemeDiscovered?.(res.scheme);
@@ -139,6 +197,7 @@ export function DirectoryScreen({
         </TouchableOpacity>
       </View>
 
+      {/* Search Input */}
       <View style={styles.searchWrap}>
         <Ionicons name="search" size={18} color={COLORS.onSurfaceVariant} />
         <TextInput
@@ -157,14 +216,21 @@ export function DirectoryScreen({
         ) : null}
       </View>
 
-      {vectorHits && query.trim().length >= 2 && (
-        <View style={styles.vectorBanner}>
-          <Ionicons name="sparkles-outline" size={14} color={COLORS.primary} />
-          <Text style={styles.vectorText}>
-            {strings.directory.vectorBadge} ({filtered.length})
-          </Text>
-        </View>
-      )}
+      {/* State / UT Picker Button + Level Pills */}
+      <TouchableOpacity
+        style={styles.stateSelectorBtn}
+        onPress={() => {
+          setStateSearch('');
+          setStateModalOpen(true);
+        }}
+      >
+        <Ionicons name="location-outline" size={16} color={COLORS.primary} />
+        <Text style={styles.stateSelectorLabel}>{strings.directory.stateLabel}:</Text>
+        <Text style={styles.stateSelectorValue} numberOfLines={1}>
+          {activeStateObj.name}
+        </Text>
+        <Ionicons name="chevron-down" size={16} color={COLORS.onSurfaceVariant} />
+      </TouchableOpacity>
 
       <View style={styles.filterRow}>
         {(['all', 'central', 'state'] as const).map((lvl) => (
@@ -184,6 +250,37 @@ export function DirectoryScreen({
         ))}
       </View>
 
+      {/* Sector Chips */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.sectorRow}
+      >
+        {MOBILE_SECTORS.map((sec) => {
+          const active = sector === sec;
+          return (
+            <TouchableOpacity
+              key={sec}
+              style={[styles.sectorChip, active && styles.sectorChipActive]}
+              onPress={() => setSector(sec)}
+            >
+              <Text style={[styles.sectorChipText, active && styles.sectorChipTextActive]}>
+                {sec}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      {vectorHits && query.trim().length >= 2 && (
+        <View style={styles.vectorBanner}>
+          <Ionicons name="sparkles-outline" size={14} color={COLORS.primary} />
+          <Text style={styles.vectorText}>
+            {strings.directory.vectorBadge} ({filtered.length})
+          </Text>
+        </View>
+      )}
+
       {discoverError ? <Text style={styles.discoverError}>{discoverError}</Text> : null}
 
       {discoveredInfo ? (
@@ -196,7 +293,7 @@ export function DirectoryScreen({
           <View style={styles.discoveredActions}>
             <TouchableOpacity
               style={styles.prepareBtn}
-              onPress={() => onSelectScheme(discoveredInfo.scheme.id, 'report')}
+              onPress={() => onSelectScheme(discoveredInfo.scheme.id, 'intake')}
             >
               <Text style={styles.prepareText}>{strings.directory.prepareNow}</Text>
             </TouchableOpacity>
@@ -221,24 +318,31 @@ export function DirectoryScreen({
       {filtered.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyText}>{strings.directory.emptyState}</Text>
-          {query.trim().length >= 3 ? (
-            <TouchableOpacity
-              style={[styles.discoverBtn, discovering && styles.discoverBtnDisabled]}
-              disabled={discovering}
-              onPress={() => void handleDiscoverMissing()}
-            >
-              {discovering ? (
-                <ActivityIndicator size="small" color={COLORS.onPrimary} />
-              ) : (
-                <Ionicons name="globe-outline" size={16} color={COLORS.onPrimary} />
-              )}
-              <Text style={styles.discoverBtnText}>
-                {discovering
-                  ? 'Searching official portals...'
-                  : `Search "${query.trim()}" live with AI & add`}
-              </Text>
-            </TouchableOpacity>
-          ) : null}
+          <View style={styles.emptyActions}>
+            {hasFilters ? (
+              <TouchableOpacity style={styles.resetFilterBtn} onPress={resetAllFilters}>
+                <Text style={styles.resetFilterText}>{strings.directory.resetFilters}</Text>
+              </TouchableOpacity>
+            ) : null}
+            {query.trim().length >= 3 ? (
+              <TouchableOpacity
+                style={[styles.discoverBtn, discovering && styles.discoverBtnDisabled]}
+                disabled={discovering}
+                onPress={() => void handleDiscoverMissing()}
+              >
+                {discovering ? (
+                  <ActivityIndicator size="small" color={COLORS.onPrimary} />
+                ) : (
+                  <Ionicons name="globe-outline" size={16} color={COLORS.onPrimary} />
+                )}
+                <Text style={styles.discoverBtnText}>
+                  {discovering
+                    ? 'Searching official portals...'
+                    : `${strings.directory.searchAiBtn}: "${query.trim()}"`}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
         </View>
       ) : (
         <>
@@ -256,54 +360,115 @@ export function DirectoryScreen({
               <Text style={styles.discoverInlineText}>
                 {discovering
                   ? 'Searching official portals with AI...'
-                  : `Not seeing "${query.trim()}"? Search live with AI & sync to DB`}
+                  : `Not seeing "${query.trim()}"? ${strings.directory.searchAiBtn}`}
               </Text>
             </TouchableOpacity>
           ) : null}
           {filtered.map((scheme) => (
-          <View key={scheme.id} style={styles.card}>
-            <Text
-              style={[
-                styles.meta,
-                { color: scheme.level === 'central' ? COLORS.primary : COLORS.secondary },
-              ]}
-            >
-              {scheme.stateLabel} · {scheme.sector}
-            </Text>
-            <Text style={styles.name}>{scheme.name}</Text>
-            <Text style={styles.summary}>{scheme.summary}</Text>
-            {scheme.benefitLine ? (
-              <Text style={styles.benefit}>{scheme.benefitLine}</Text>
-            ) : null}
-
-            <View style={styles.footer}>
-              <TouchableOpacity
-                style={styles.portalLink}
-                onPress={() => openPortal(scheme.portalUrl)}
-              >
-                <Text style={styles.portalText} numberOfLines={1}>
-                  {scheme.portalLabel}
+            <View key={scheme.id} style={styles.card}>
+              <View style={styles.cardTopRow}>
+                <Text
+                  style={[
+                    styles.meta,
+                    { color: scheme.level === 'central' ? COLORS.primary : COLORS.secondary },
+                  ]}
+                >
+                  {scheme.stateLabel} · {scheme.sector}
                 </Text>
-                <Ionicons name="open-outline" size={14} color={COLORS.primary} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.prepareBtn}
-                onPress={() => onSelectScheme(scheme.id, 'report')}
-              >
-                <Text style={styles.prepareText}>{strings.directory.prepareNow}</Text>
-              </TouchableOpacity>
+                <Text style={styles.verifiedTag}>
+                  {strings.directory.verifiedLabel}: {scheme.verifiedDate}
+                </Text>
+              </View>
+              <Text style={styles.name}>{scheme.name}</Text>
+              <Text style={styles.summary}>{scheme.summary}</Text>
+              {scheme.benefitLine ? (
+                <Text style={styles.benefit}>{scheme.benefitLine}</Text>
+              ) : null}
+
+              <View style={styles.footer}>
+                <TouchableOpacity
+                  style={styles.portalLink}
+                  onPress={() => openPortal(scheme.portalUrl)}
+                >
+                  <Text style={styles.portalText} numberOfLines={1}>
+                    {scheme.portalLabel}
+                  </Text>
+                  <Ionicons name="open-outline" size={14} color={COLORS.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.prepareBtn}
+                  onPress={() => onSelectScheme(scheme.id, 'intake')}
+                >
+                  <Text style={styles.prepareText}>{strings.directory.prepareNow}</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
           ))}
         </>
       )}
+
+      {/* All 28 States & 8 UTs Selector Modal */}
+      <Modal
+        visible={stateModalOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setStateModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{strings.directory.stateLabel}</Text>
+              <TouchableOpacity onPress={() => setStateModalOpen(false)}>
+                <Ionicons name="close" size={22} color={COLORS.onSurface} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.searchWrap}>
+              <Ionicons name="search" size={16} color={COLORS.onSurfaceVariant} />
+              <TextInput
+                style={styles.searchInput}
+                value={stateSearch}
+                onChangeText={setStateSearch}
+                placeholder="Filter State or Union Territory..."
+                placeholderTextColor={COLORS.onSurfaceVariant}
+              />
+            </View>
+            <ScrollView style={styles.modalList}>
+              {filteredStates.map((st) => {
+                const isSelected = selectedState === st.code;
+                return (
+                  <TouchableOpacity
+                    key={st.code}
+                    style={[styles.modalItem, isSelected && styles.modalItemActive]}
+                    onPress={() => {
+                      setSelectedState(st.code);
+                      setStateModalOpen(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.modalItemText,
+                        isSelected && { color: COLORS.primary, fontWeight: '700' },
+                      ]}
+                    >
+                      {st.name}
+                    </Text>
+                    {isSelected ? (
+                      <Ionicons name="checkmark" size={18} color={COLORS.primary} />
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.surface },
-  content: { padding: 16, gap: 12, paddingBottom: 28 },
+  content: { padding: 16, gap: 11, paddingBottom: 28 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heading: { fontSize: 21, fontWeight: '700', color: COLORS.onSurface, flex: 1 },
   refreshBtn: {
@@ -330,6 +495,19 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   searchInput: { flex: 1, fontSize: 14, color: COLORS.onSurface },
+  stateSelectorBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surfaceLowest,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  stateSelectorLabel: { fontSize: 12, fontWeight: '700', color: COLORS.onSurfaceVariant },
+  stateSelectorValue: { flex: 1, fontSize: 13, fontWeight: '700', color: COLORS.primary },
   vectorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -352,6 +530,21 @@ const styles = StyleSheet.create({
   filterPillActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   filterText: { fontSize: 12, fontWeight: '700', color: COLORS.onSurfaceVariant },
   filterTextActive: { color: COLORS.onPrimary },
+  sectorRow: { flexDirection: 'row', gap: 6, paddingBottom: 2 },
+  sectorChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceLowest,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+  },
+  sectorChipActive: {
+    backgroundColor: COLORS.primaryTint,
+    borderColor: COLORS.primary,
+  },
+  sectorChipText: { fontSize: 11, fontWeight: '600', color: COLORS.onSurfaceVariant },
+  sectorChipTextActive: { color: COLORS.primary, fontWeight: '700' },
   emptyCard: {
     backgroundColor: COLORS.surfaceLowest,
     borderRadius: RADII.card,
@@ -362,6 +555,16 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   emptyText: { fontSize: 13, color: COLORS.onSurfaceVariant, textAlign: 'center' },
+  emptyActions: { alignItems: 'center', gap: 8, width: '100%' },
+  resetFilterBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    backgroundColor: COLORS.surfaceLow,
+  },
+  resetFilterText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   discoverBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -401,7 +604,13 @@ const styles = StyleSheet.create({
   },
   discoveredTitle: { fontSize: 15, fontWeight: '700', color: COLORS.onSurface },
   discoveredSub: { fontSize: 12, color: COLORS.onSurfaceVariant },
-  discoveredActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 },
+  discoveredActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
   sourceChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -421,7 +630,14 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 6,
   },
-  meta: { fontSize: 11, fontWeight: '700' },
+  cardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  meta: { fontSize: 11, fontWeight: '700', flexShrink: 1 },
+  verifiedTag: { fontSize: 10, fontWeight: '600', color: COLORS.onSurfaceVariant },
   name: { fontSize: 16, fontWeight: '700', color: COLORS.onSurface },
   summary: { fontSize: 13, lineHeight: 19, color: COLORS.onSurfaceVariant },
   benefit: { fontSize: 12, fontWeight: '600', color: COLORS.primary },
@@ -444,4 +660,35 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
   },
   prepareText: { color: COLORS.onPrimary, fontSize: 12, fontWeight: '700' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: COLORS.surfaceLowest,
+    borderTopLeftRadius: RADII.xl,
+    borderTopRightRadius: RADII.xl,
+    padding: 16,
+    gap: 12,
+    maxHeight: '78%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: { fontSize: 17, fontWeight: '700', color: COLORS.onSurface },
+  modalList: { maxHeight: 380 },
+  modalItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.outlineVariant,
+  },
+  modalItemActive: { backgroundColor: COLORS.primaryTint, borderRadius: RADII.sm },
+  modalItemText: { fontSize: 14, color: COLORS.onSurface },
 });

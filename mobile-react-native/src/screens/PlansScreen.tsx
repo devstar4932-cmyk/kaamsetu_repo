@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -20,10 +20,12 @@ import {
   type MobilePaymentMode,
   type MobilePlanId,
   type MobileSubscriptionState,
+  type MobileUserContact,
 } from '../data/monetization';
 import {
   createPaymentOrder,
   fetchPaymentGatewayConfig,
+  sendPlanSmsNotification,
   verifyPaymentOrder,
   type MobilePaymentGatewayConfig,
 } from '../api/client';
@@ -32,7 +34,9 @@ import type { MobileStrings } from '../data/i18n';
 interface PlansScreenProps {
   config: MobileMonetizationConfig;
   subscription: MobileSubscriptionState;
+  userContact: MobileUserContact;
   paywallReason: string | null;
+  onSaveUserContact: (contact: MobileUserContact) => void;
   onSelectPlan: (
     planId: MobilePlanId,
     cycle: MobileBillingCycle,
@@ -45,20 +49,28 @@ interface PlansScreenProps {
 export function PlansScreen({
   config,
   subscription,
+  userContact,
   paywallReason,
+  onSaveUserContact,
   onSelectPlan,
   onBackHome,
   strings,
 }: PlansScreenProps) {
+  const scrollRef = useRef<ScrollView | null>(null);
   const [cycle, setCycle] = useState<MobileBillingCycle>(subscription.billingCycle);
   const [gatewayCfg, setGatewayCfg] = useState<MobilePaymentGatewayConfig | null>(null);
-  const [receiptEmail, setReceiptEmail] = useState('');
-  const [mobilePhone, setMobilePhone] = useState('');
-  const [smsOptIn, setSmsOptIn] = useState(true);
+  const [receiptEmail, setReceiptEmail] = useState(userContact.receiptEmail || '');
+  const [mobilePhone, setMobilePhone] = useState(userContact.mobileNumber || '');
+  const [smsOptIn, setSmsOptIn] = useState(userContact.smsOptIn);
   const [sandboxMethod, setSandboxMethod] = useState<'test_upi' | 'test_card'>('test_upi');
   const [processingPlan, setProcessingPlan] = useState<MobilePlanId | null>(null);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [contactNotice, setContactNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCycle(subscription.billingCycle);
+  }, [subscription.billingCycle]);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,7 +91,6 @@ export function PlansScreen({
     title: string;
     price: number;
     perks: string[];
-    highlight?: boolean;
   }> = [
     {
       id: 'free',
@@ -96,7 +107,6 @@ export function PlansScreen({
       id: 'plus',
       title: strings.plans.plusTitle,
       price: getMobilePlanPriceInr('plus', cycle, config),
-      highlight: true,
       perks:
         plusServices.length > 0
           ? plusServices.map((s) => s.name)
@@ -120,6 +130,32 @@ export function PlansScreen({
     },
   ];
 
+  const handleSaveContact = () => {
+    setPaymentError(null);
+    setContactNotice(null);
+    let normalized = '';
+    if (mobilePhone.trim()) {
+      const check = normalizeMobilePhoneNumber(mobilePhone.trim());
+      if (!check.valid) {
+        setPaymentError(check.error || 'Enter a valid 10-digit Indian mobile number (+91).');
+        return;
+      }
+      normalized = check.normalized;
+      setMobilePhone(normalized);
+    }
+    onSaveUserContact({
+      mobileNumber: normalized,
+      smsOptIn,
+      emailOptIn: userContact.emailOptIn,
+      receiptEmail: receiptEmail.trim(),
+    });
+    setContactNotice(strings.plans.contactSaved);
+  };
+
+  const scrollTop = () => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
+
   const handleActivate = async (planId: MobilePlanId) => {
     setPaymentError(null);
     setPaymentNotice(null);
@@ -127,6 +163,7 @@ export function PlansScreen({
     if (planId === 'free') {
       onSelectPlan('free', cycle, { amountInr: 0, paymentMode: 'free' });
       setPaymentNotice('Switched back to Free Citizen plan.');
+      scrollTop();
       return;
     }
 
@@ -136,17 +173,27 @@ export function PlansScreen({
       const check = normalizeMobilePhoneNumber(rawPhone);
       if (!check.valid) {
         setPaymentError(check.error || 'Enter a valid 10-digit Indian mobile number (+91).');
+        scrollTop();
         return;
       }
       normalizedPhone = check.normalized;
+      setMobilePhone(normalizedPhone);
     } else if (config.requireMobileForPlan) {
       setPaymentError('Mobile number (+91 / 10-digit) is required to activate a paid plan.');
+      scrollTop();
       return;
     }
 
+    const cleanEmail = receiptEmail.trim();
+    onSaveUserContact({
+      mobileNumber: normalizedPhone,
+      smsOptIn,
+      emailOptIn: userContact.emailOptIn,
+      receiptEmail: cleanEmail,
+    });
+
     setProcessingPlan(planId);
     try {
-      const cleanEmail = receiptEmail.trim();
       const sendSmsWithOrder =
         Boolean(normalizedPhone) &&
         smsOptIn &&
@@ -183,30 +230,43 @@ export function PlansScreen({
         throw new Error('Payment could not be verified by backend.');
       }
 
+      let smsSent = Boolean(verified.smsQueued);
+      if (!smsSent && sendSmsWithOrder && normalizedPhone) {
+        const planTitle = planId === 'plus' ? 'KaamSetu Plus' : 'CSC / Jan Seva Partner';
+        const smsRes = await sendPlanSmsNotification({
+          mobileNumber: normalizedPhone,
+          message: `KaamSetu: ${planTitle} (${cycle}) is now active (Ref: ${verified.txId}).`,
+        });
+        smsSent = smsRes.queued;
+      }
+
       onSelectPlan(planId, cycle, {
         txId: verified.txId,
         amountInr: verified.amountInr,
         paymentMode: verified.paymentMode,
       });
+
       const notes: string[] = [];
       if (verified.emailQueued) notes.push('Email receipt queued');
-      if (verified.smsQueued && normalizedPhone) notes.push(`SMS queued for ${normalizedPhone}`);
+      if (smsSent && normalizedPhone) notes.push(`SMS sent to ${normalizedPhone}`);
       setPaymentNotice(
-        `Activated ${planId === 'plus' ? 'KaamSetu Plus' : 'CSC Partner'} (₹${verified.amountInr} · Tx ${verified.txId})${
-          notes.length > 0 ? ` · ${notes.join(' · ')}.` : '.'
-        }`
+        `${planId === 'plus' ? 'KaamSetu Plus' : 'CSC / Jan Seva Partner'} is now active (₹${
+          verified.amountInr
+        } · Ref ${verified.txId})${notes.length > 0 ? ` · ${notes.join(' · ')}.` : '.'}`
       );
+      scrollTop();
     } catch (err) {
       setPaymentError(
         err instanceof Error ? err.message : 'Unable to complete subscription checkout right now.'
       );
+      scrollTop();
     } finally {
       setProcessingPlan(null);
     }
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView ref={scrollRef} style={styles.container} contentContainerStyle={styles.content}>
       <Text style={styles.heading}>{strings.plans.heading}</Text>
       <Text style={styles.sub}>{strings.plans.sub}</Text>
 
@@ -241,7 +301,7 @@ export function PlansScreen({
         ))}
       </View>
 
-      {/* Checkout Details synced with Spring Boot Payments + Email + SMS Microservice */}
+      {/* Checkout Details synced with Express / Spring Boot Payments + Email + SMS Microservice */}
       <View style={styles.usageCard}>
         <Text style={styles.usageTitle}>
           Payment, Mobile &amp; Receipt ({gatewayCfg?.liveMode ? 'Razorpay Live' : 'Sandbox Checkout'})
@@ -273,6 +333,11 @@ export function PlansScreen({
           placeholder="Optional email for activation receipt"
           placeholderTextColor={COLORS.onSurfaceVariant}
         />
+        <TouchableOpacity style={styles.saveContactBtn} onPress={handleSaveContact}>
+          <Text style={styles.saveContactText}>{strings.plans.saveContactBtn}</Text>
+        </TouchableOpacity>
+        {contactNotice ? <Text style={styles.contactNotice}>{contactNotice}</Text> : null}
+
         {!gatewayCfg?.liveMode && (
           <View style={styles.methodRow}>
             {(['test_upi', 'test_card'] as const).map((m) => (
@@ -312,15 +377,22 @@ export function PlansScreen({
 
       {/* Plan Cards rendered dynamically from Admin planServices matrix */}
       {plans.map((plan) => {
-        const isCurrent = subscription.planId === plan.id;
+        const isCurrent = subscription.planId === plan.id && subscription.status === 'active';
         const isBusy = processingPlan === plan.id;
         return (
           <View
             key={plan.id}
-            style={[styles.planCard, plan.highlight && styles.planCardHighlight]}
+            style={[styles.planCard, isCurrent && styles.planCardHighlight]}
           >
             <View style={styles.planHeader}>
-              <Text style={styles.planTitle}>{plan.title}</Text>
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={styles.planTitle}>{plan.title}</Text>
+                {isCurrent ? (
+                  <View style={styles.activePill}>
+                    <Text style={styles.activePillText}>{strings.plans.currentPlan}</Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={styles.planPrice}>
                 {plan.price === 0
                   ? '₹0'
@@ -448,6 +520,15 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   switchLabel: { flex: 1, fontSize: 12, color: COLORS.onSurfaceVariant, fontWeight: '600' },
+  saveContactBtn: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.primaryTint,
+  },
+  saveContactText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
+  contactNotice: { fontSize: 11, fontWeight: '600', color: COLORS.onSuccessContainer },
   methodRow: { flexDirection: 'row', gap: 8 },
   methodChip: {
     flex: 1,
@@ -474,8 +555,15 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
     borderWidth: 2,
   },
-  planHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  planHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   planTitle: { fontSize: 16, fontWeight: '700', color: COLORS.onSurface },
+  activePill: {
+    backgroundColor: COLORS.successContainer,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADII.pill,
+  },
+  activePillText: { fontSize: 10, fontWeight: '700', color: COLORS.onSuccessContainer },
   planPrice: { fontSize: 18, fontWeight: '800', color: COLORS.primary },
   perkList: { gap: 6 },
   perkRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },

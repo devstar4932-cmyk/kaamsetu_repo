@@ -1,7 +1,10 @@
+import { redactMobilePii, type MobileUploadedDoc, type MobileScheme } from './schemes';
+
 export type MobilePlanId = 'free' | 'plus' | 'csc_partner';
 export type MobileBillingCycle = 'monthly' | 'yearly';
 export type MobilePaymentMode = 'free' | 'razorpay' | 'test_upi' | 'test_card' | 'admin_grant';
 export type MobileDataProviderMode = 'auto' | 'in_memory' | 'postgres_pgvector' | 'firestore';
+export type MobileDataProviderSource = 'in_memory' | 'postgres_pgvector' | 'firestore';
 
 export type MobileGatedFeature =
   | 'document_scan'
@@ -14,6 +17,114 @@ export type MobileGatedFeature =
   | 'email_readiness_report'
   | 'multi_citizen_desk'
   | (string & {});
+
+export type MobileDocCategory =
+  | 'land_record'
+  | 'income_cert'
+  | 'ration_card'
+  | 'domicile_caste'
+  | 'bank_dbt'
+  | 'identity_other';
+
+export interface MobileSavedDoc {
+  id: string;
+  label: string;
+  category: MobileDocCategory;
+  fileName: string;
+  schemeId: string;
+  schemeName: string;
+  excerptTitle: string;
+  excerptLines: string[];
+  fields: Array<{
+    id: string;
+    label: string;
+    value: string;
+    confidence: number;
+    pageRef: string;
+    needsCheck: boolean;
+    helperNote?: string;
+  }>;
+  savedAtLabel: string;
+}
+
+export const MOBILE_DOC_CATEGORIES: Array<{
+  id: MobileDocCategory;
+  labelEn: string;
+  labelHi: string;
+}> = [
+  { id: 'land_record', labelEn: 'Land Record (7/12 / Khatauni)', labelHi: 'भूमि रिकॉर्ड (7/12 / खतौनी)' },
+  { id: 'income_cert', labelEn: 'Income Certificate', labelHi: 'आय प्रमाण पत्र' },
+  { id: 'ration_card', labelEn: 'Ration Card', labelHi: 'राशन कार्ड' },
+  { id: 'domicile_caste', labelEn: 'Domicile / Caste Certificate', labelHi: 'निवास / जाति प्रमाण पत्र' },
+  { id: 'bank_dbt', labelEn: 'Bank DBT / Passbook', labelHi: 'बैंक DBT / पासबुक' },
+  { id: 'identity_other', labelEn: 'Other Supporting Paper', labelHi: 'अन्य दस्तावेज़' },
+];
+
+export function inferMobileDocCategory(fileName: string, excerptTitle: string): MobileDocCategory {
+  const hay = `${fileName} ${excerptTitle}`.toLowerCase();
+  if (/7[_/\s-]?12|khatauni|khasra|land|patta|rtc|ror|bhulekh|satbara/.test(hay)) return 'land_record';
+  if (/income|aay|salary|ews/.test(hay)) return 'income_cert';
+  if (/ration|bpl|apl|nfsa|family/.test(hay)) return 'ration_card';
+  if (/domicile|caste|sc|st|obc|niwas|jati|birth/.test(hay)) return 'domicile_caste';
+  if (/bank|passbook|dbt|ifsc|mandate/.test(hay)) return 'bank_dbt';
+  return 'identity_other';
+}
+
+export function getMobileDocCategoryLabel(category: MobileDocCategory, langCode: string): string {
+  const found = MOBILE_DOC_CATEGORIES.find((c) => c.id === category);
+  if (!found) return langCode === 'hi' ? 'अन्य दस्तावेज़' : 'Other Supporting Paper';
+  return langCode === 'hi' ? found.labelHi : found.labelEn;
+}
+
+export function buildMobileSavedDocRecord(params: {
+  label: string;
+  category?: MobileDocCategory;
+  uploadedDoc: MobileUploadedDoc;
+  scheme: Pick<MobileScheme, 'id' | 'name' | 'shortName'>;
+}): MobileSavedDoc {
+  const safeLabel =
+    redactMobilePii(params.label || params.uploadedDoc.fileName || `${params.scheme.shortName} Proof`).slice(
+      0,
+      80
+    ) || `${params.scheme.shortName} Proof`;
+  const category =
+    params.category || inferMobileDocCategory(params.uploadedDoc.fileName, params.uploadedDoc.excerptTitle);
+  return {
+    id: `vault_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    label: safeLabel,
+    category,
+    fileName: params.uploadedDoc.fileName || 'paper_photo.jpg',
+    schemeId: params.scheme.id,
+    schemeName: params.scheme.name,
+    excerptTitle: redactMobilePii(params.uploadedDoc.excerptTitle || 'SAVED VAULT EXTRACT').slice(0, 120),
+    excerptLines: (params.uploadedDoc.excerptLines || [])
+      .slice(0, 10)
+      .map((l) => redactMobilePii(String(l)).slice(0, 200))
+      .filter(Boolean),
+    fields: (params.uploadedDoc.fields || []).slice(0, 15).map((f) => ({
+      ...f,
+      label: redactMobilePii(String(f.label || 'Detail')).slice(0, 80),
+      value: redactMobilePii(String(f.value || '')).slice(0, 200),
+      needsCheck: Boolean(f.needsCheck),
+    })),
+    savedAtLabel: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+  };
+}
+
+export function hydrateMobileDocFromVault(saved: MobileSavedDoc): MobileUploadedDoc {
+  return {
+    fileName: saved.fileName || `${saved.label}.jpg`,
+    fileSize: 'Saved Vault',
+    mimeType: 'image/jpeg',
+    pagesLabel: 'Vault Extract',
+    isSample: false,
+    excerptTitle: saved.excerptTitle || 'SAVED VAULT EXTRACT',
+    excerptLines: [...(saved.excerptLines || [])],
+    fields: (saved.fields || []).map((f) => ({ ...f, needsCheck: false })),
+    confirmed: true,
+    extractedAtLabel: `Loaded from Vault (${saved.savedAtLabel})`,
+  };
+}
 
 export interface MobilePlanServiceDefinition {
   key: string;
@@ -55,14 +166,21 @@ export interface MobileMonetizationConfig {
 export interface MobileSubscriptionState {
   planId: MobilePlanId;
   billingCycle: MobileBillingCycle;
-  status?: 'active' | 'cancelled';
-  amountInr?: number;
-  paymentMode?: MobilePaymentMode;
+  status: 'active' | 'cancelled';
+  amountInr: number;
+  paymentMode: MobilePaymentMode;
   lastTxId?: string;
   docScansUsed: number;
   voiceQueriesUsed: number;
   officialChecksUsed: number;
-  usageMonth?: string;
+  usageMonth: string;
+}
+
+export interface MobileUserContact {
+  mobileNumber: string;
+  smsOptIn: boolean;
+  emailOptIn: boolean;
+  receiptEmail: string;
 }
 
 export interface MobileFeatureAccessDecision {
@@ -70,6 +188,24 @@ export interface MobileFeatureAccessDecision {
   reason?: string;
   requiredPlan?: 'plus' | 'csc_partner';
   remaining?: number | null;
+}
+
+export function isMobilePaidPlan(sub: MobileSubscriptionState): boolean {
+  return sub.status === 'active' && (sub.planId === 'plus' || sub.planId === 'csc_partner');
+}
+
+export function isMobileCatalogCacheFresh(params: {
+  cachedAtMs: number;
+  nowMs?: number;
+  ttlMinutes: number;
+  cachedNonce?: string;
+  serverNonce?: string;
+}): boolean {
+  const now = params.nowMs ?? Date.now();
+  if (!Number.isFinite(params.cachedAtMs) || params.cachedAtMs <= 0) return false;
+  if (params.serverNonce && params.cachedNonce !== params.serverNonce) return false;
+  const ttl = Math.max(1, Math.min(1440, Math.round(params.ttlMinutes || 360)));
+  return now - params.cachedAtMs < ttl * 60_000;
 }
 
 export const DEFAULT_MOBILE_PLAN_SERVICES: MobilePlanServiceDefinition[] = [

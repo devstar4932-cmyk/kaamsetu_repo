@@ -22,6 +22,7 @@ import {
 } from '../api/client';
 import {
   detectMobileSensitiveNumbers,
+  type MobileChecklistEvaluatedItem,
   type MobileLanguage,
   type MobileScheme,
 } from '../data/schemes';
@@ -31,6 +32,7 @@ import type { MobileGatedFeature } from '../data/monetization';
 interface VoiceScreenProps {
   schemes: MobileScheme[];
   activeScheme: MobileScheme;
+  evaluatedChecklist: MobileChecklistEvaluatedItem[];
   hasExplicitScheme: boolean;
   sessionVersion: number;
   language: MobileLanguage;
@@ -45,6 +47,7 @@ interface VoiceScreenProps {
 export function VoiceScreen({
   schemes,
   activeScheme,
+  evaluatedChecklist,
   hasExplicitScheme,
   sessionVersion,
   language,
@@ -194,7 +197,7 @@ export function VoiceScreen({
     try {
       const checklistSummary = isGeneralMode
         ? ''
-        : activeScheme.checklist.map((c) => `${c.title}: ${c.status}`).join('; ');
+        : evaluatedChecklist.map((c) => `${c.title}: ${c.status}`).join('; ');
       const res = await voiceAsk({
         question: clean,
         languageName: language.label,
@@ -318,7 +321,6 @@ export function VoiceScreen({
     }
     if (loading || transcribing) return;
 
-    // Stop active recording -> transcribe via Gemini 3.5 Transcribe -> voiceAsk
     if (recording) {
       setRecording(null);
       recordingRef.current = null;
@@ -358,7 +360,6 @@ export function VoiceScreen({
       return;
     }
 
-    // Start real native microphone recording
     try {
       await stopPlayback();
       setError(null);
@@ -442,6 +443,13 @@ export function VoiceScreen({
         label: strings.voice.statusMissing,
       };
     }
+    if (status === 'not_checked') {
+      return {
+        bg: COLORS.surfaceContainer,
+        fg: COLORS.onSurfaceVariant,
+        label: strings.voice.statusNotChecked,
+      };
+    }
     return {
       bg: COLORS.warningContainer,
       fg: COLORS.onWarningContainer,
@@ -488,11 +496,11 @@ export function VoiceScreen({
           }}
         >
           <Ionicons name="refresh-outline" size={14} color={COLORS.primary} />
-          <Text style={styles.clearBtnText}>Clear</Text>
+          <Text style={styles.clearBtnText}>{strings.home.clearBtn}</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Scheme Scope Selector (General All-Schemes vs Specific Scheme) */}
+      {/* Scheme Scope Selector */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scopeRow}>
         <TouchableOpacity
           style={[styles.scopeChip, isGeneralMode && styles.scopeChipActive]}
@@ -614,13 +622,13 @@ export function VoiceScreen({
             <View style={{ flex: 1 }}>
               <Text style={styles.statusTitle}>General Scheme Discovery Mode</Text>
               <Text style={styles.statusDetail}>
-                Covers all Central &amp; State schemes. Tap a scheme above anytime to see its paper checklist.
+                Covers all Central &amp; State schemes. Tap a scheme above anytime to see its evaluated paper checklist.
               </Text>
             </View>
           </View>
         ) : (
           <View style={styles.statusList}>
-            {activeScheme.checklist.map((item) => {
+            {evaluatedChecklist.map((item) => {
               const c = badgeColors(item.status);
               return (
                 <View key={item.id} style={styles.statusRow}>

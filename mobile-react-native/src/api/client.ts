@@ -1,25 +1,57 @@
 import { Platform } from 'react-native';
 import { normalizeApiScheme, type MobileScheme } from '../data/schemes';
 import {
+  DEFAULT_MOBILE_MONETIZATION_CONFIG,
   normalizeMonetizationConfig,
   type MobileBillingCycle,
+  type MobileDataProviderMode,
+  type MobileDataProviderSource,
   type MobileMonetizationConfig,
 } from '../data/monetization';
 
 declare const process: { env?: Record<string, string | undefined> } | undefined;
 
-// Android emulator reaches host localhost via 10.0.2.2; iOS simulator uses localhost.
-const DEFAULT_SPRING_BOOT_URL =
-  Platform.OS === 'android' ? 'http://10.0.2.2:8080' : 'http://localhost:8080';
+// Express backend defaults to port 3000; Android emulator maps host localhost to 10.0.2.2.
+const HOST_DEFAULT = Platform.OS === 'android' ? '10.0.2.2' : 'localhost';
+const DEFAULT_EXPRESS_URL = `http://${HOST_DEFAULT}:3000`;
+const DEFAULT_SPRING_BOOT_URL = `http://${HOST_DEFAULT}:8080`;
 
 const ENV_API_BASE_URL =
   typeof process !== 'undefined' ? process?.env?.EXPO_PUBLIC_API_BASE_URL : undefined;
 
-export const API_BASE_URL = (ENV_API_BASE_URL || DEFAULT_SPRING_BOOT_URL).replace(/\/+$/, '');
+export function normalizeMobileApiUrl(raw: string): string {
+  const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `http://${trimmed}`;
+}
+
+export const API_BASE_URL = normalizeMobileApiUrl(ENV_API_BASE_URL || DEFAULT_EXPRESS_URL);
+
+let activeApiBaseUrl = API_BASE_URL;
+
+export function getMobileApiBaseUrl(): string {
+  return activeApiBaseUrl;
+}
+
+export function setMobileApiBaseUrl(url: string): string {
+  const normalized = normalizeMobileApiUrl(url);
+  activeApiBaseUrl = normalized || API_BASE_URL;
+  return activeApiBaseUrl;
+}
+
+export function getDefaultCandidateApiUrls(): string[] {
+  const set = new Set<string>();
+  if (activeApiBaseUrl) set.add(activeApiBaseUrl);
+  if (ENV_API_BASE_URL) set.add(normalizeMobileApiUrl(ENV_API_BASE_URL));
+  set.add(DEFAULT_EXPRESS_URL);
+  set.add(DEFAULT_SPRING_BOOT_URL);
+  return Array.from(set).filter(Boolean);
+}
 
 export function resolveMobileWsUrl(pathWithQuery: string): string {
   const clean = pathWithQuery.startsWith('/') ? pathWithQuery : `/${pathWithQuery}`;
-  const wsBase = API_BASE_URL.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+  const wsBase = getMobileApiBaseUrl().replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
   return `${wsBase}${clean}`;
 }
 
@@ -66,6 +98,32 @@ export interface VectorSearchResponse {
   hits: VectorSearchHit[];
 }
 
+export interface MobileCatalogBundleResponse {
+  unchanged: boolean;
+  activeSource: MobileDataProviderSource;
+  requestedMode: MobileDataProviderMode;
+  fallbackUsed: boolean;
+  reason?: string;
+  syncNonce: string;
+  cacheTtlMinutes: number;
+  lastSyncIso?: string;
+  schemes?: MobileScheme[];
+  config?: MobileMonetizationConfig;
+  baseUrlUsed: string;
+}
+
+export interface MobileDataProviderStatus {
+  requestedMode: MobileDataProviderMode;
+  activeSource: MobileDataProviderSource;
+  providers: Array<{
+    source: MobileDataProviderSource;
+    available: boolean;
+    schemeCount: number;
+    latencyMs?: number;
+    error?: string;
+  }>;
+}
+
 export interface MobilePaymentGatewayConfig {
   gateway: 'razorpay';
   liveMode: boolean;
@@ -103,29 +161,30 @@ export interface MobileVerifiedPayment {
   smsProvider?: string;
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-  });
-  const data = await res.json();
+async function fetchJsonAtBase<T>(baseUrl: string, path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${baseUrl}${path}`, init);
+  const data = (await res.json()) as Record<string, unknown>;
   if (!res.ok) {
-    throw new Error(data?.error || data?.message || `Request failed (${res.status})`);
+    throw new Error(
+      String(data?.error || data?.message || `Request failed (${res.status})`)
+    );
   }
   return data as T;
 }
 
+async function getJson<T>(path: string): Promise<T> {
+  return fetchJsonAtBase<T>(getMobileApiBaseUrl(), path, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+}
+
 async function postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  return fetchJsonAtBase<T>(getMobileApiBaseUrl(), path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || data?.message || `Request failed (${res.status})`);
-  }
-  return data as T;
 }
 
 export function voiceAsk(params: {
@@ -183,8 +242,125 @@ export function transcribeAudio(params: {
 }
 
 /**
- * Fetches live Central & State schemes from Spring Boot `GET /api/schemes`
- * (hydrated from Cloud Firestore `schemes` collection).
+ * Fetches Path A / PostgreSQL+pgvector / Firestore catalog bundle from `/api/data-provider/bundle`.
+ * Automatically checks `:3000` (Express) and `:8080` (Spring Boot) and falls back cleanly to `/api/schemes`.
+ */
+export async function fetchCatalogBundle(params?: {
+  clientNonce?: string;
+  requestedSource?: MobileDataProviderMode;
+}): Promise<MobileCatalogBundleResponse> {
+  const qs = new URLSearchParams();
+  if (params?.clientNonce) qs.set('nonce', params.clientNonce);
+  if (params?.requestedSource && params.requestedSource !== 'auto') {
+    qs.set('source', params.requestedSource);
+  }
+  const bundlePath = `/api/data-provider/bundle${qs.toString() ? `?${qs.toString()}` : ''}`;
+
+  const candidates = getDefaultCandidateApiUrls();
+  let lastError: unknown;
+
+  for (const base of candidates) {
+    try {
+      const raw = await fetchJsonAtBase<Record<string, unknown>>(base, bundlePath, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      setMobileApiBaseUrl(base);
+
+      const rawSchemes = Array.isArray(raw.schemes) ? (raw.schemes as Array<Record<string, unknown>>) : null;
+      const schemes = rawSchemes
+        ? rawSchemes
+            .map((item) => normalizeApiScheme(item))
+            .filter((item): item is MobileScheme => item !== null)
+        : undefined;
+
+      const config =
+        raw.config && typeof raw.config === 'object'
+          ? normalizeMonetizationConfig(raw.config as Record<string, unknown>)
+          : undefined;
+
+      const activeSource: MobileDataProviderSource =
+        raw.activeSource === 'postgres_pgvector' || raw.activeSource === 'firestore'
+          ? raw.activeSource
+          : 'in_memory';
+
+      const requestedMode: MobileDataProviderMode =
+        raw.requestedMode === 'in_memory' ||
+        raw.requestedMode === 'postgres_pgvector' ||
+        raw.requestedMode === 'firestore'
+          ? raw.requestedMode
+          : 'auto';
+
+      return {
+        unchanged: Boolean(raw.unchanged),
+        activeSource,
+        requestedMode,
+        fallbackUsed: Boolean(raw.fallbackUsed),
+        reason: typeof raw.reason === 'string' ? raw.reason : undefined,
+        syncNonce: String(raw.syncNonce || config?.dataSyncNonce || 'v1_boot'),
+        cacheTtlMinutes:
+          typeof raw.cacheTtlMinutes === 'number'
+            ? raw.cacheTtlMinutes
+            : config?.dataCacheTtlMinutes ?? 360,
+        lastSyncIso: typeof raw.lastSyncIso === 'string' ? raw.lastSyncIso : undefined,
+        schemes,
+        config,
+        baseUrlUsed: base,
+      };
+    } catch (err) {
+      lastError = err;
+      // Fallback: if this base supports `/api/schemes` + `/api/config/monetization` (e.g. Spring Boot `:8080`)
+      try {
+        const [schemeRes, configRes] = await Promise.all([
+          fetchJsonAtBase<{ schemes?: Array<Record<string, unknown>> }>(base, '/api/schemes', {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+          }),
+          fetchJsonAtBase<Record<string, unknown>>(base, '/api/config/monetization', {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+          }).catch(() => ({})),
+        ]);
+        const normalizedSchemes = (schemeRes.schemes || [])
+          .map((item) => normalizeApiScheme(item))
+          .filter((item): item is MobileScheme => item !== null);
+
+        if (normalizedSchemes.length > 0) {
+          setMobileApiBaseUrl(base);
+          const cfg = normalizeMonetizationConfig(configRes);
+          return {
+            unchanged: false,
+            activeSource: 'in_memory',
+            requestedMode: cfg.dataProviderMode || 'auto',
+            fallbackUsed: true,
+            syncNonce: cfg.dataSyncNonce || 'v1_boot',
+            cacheTtlMinutes: cfg.dataCacheTtlMinutes || 360,
+            schemes: normalizedSchemes,
+            config: cfg,
+            baseUrlUsed: base,
+          };
+        }
+      } catch {
+        // Continue trying next base URL
+      }
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Unable to reach KaamSetu backend API.');
+}
+
+export async function fetchDataProviderStatus(): Promise<MobileDataProviderStatus | null> {
+  try {
+    return await getJson<MobileDataProviderStatus>('/api/data-provider/status');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetches live Central & State schemes from `GET /api/schemes`.
  */
 export async function fetchSchemes(params?: {
   level?: string;
@@ -198,17 +374,19 @@ export async function fetchSchemes(params?: {
   if (params?.sector && params.sector !== 'All') qs.set('sector', params.sector);
   if (params?.q) qs.set('q', params.q);
 
-  const data = await getJson<{ schemes?: Array<Record<string, unknown>>; total?: number }>(
-    `/api/schemes${qs.toString() ? `?${qs}` : ''}`
-  );
+  const data = await getJson<{
+    schemes?: Array<Record<string, unknown>>;
+    total?: number;
+    count?: number;
+  }>(`/api/schemes${qs.toString() ? `?${qs}` : ''}`);
   const normalized = (data.schemes || [])
     .map((item) => normalizeApiScheme(item))
     .filter((item): item is MobileScheme => item !== null);
-  return { schemes: normalized, total: data.total ?? normalized.length };
+  return { schemes: normalized, total: data.count ?? data.total ?? normalized.length };
 }
 
 /**
- * Zero-token semantic vector search against Spring Boot `GET /api/vectors/search`.
+ * Zero-token semantic vector search against `GET /api/vectors/search`.
  */
 export async function vectorSearchSchemes(
   query: string,
@@ -246,7 +424,7 @@ export async function vectorSearchSchemes(
 
 /**
  * Loads live monetization pricing, planServices matrix & feature gate switches published by the Owner Admin app
- * via Spring Boot `GET /api/config/monetization` (backed by Firestore `app_config/monetization`).
+ * via `GET /api/config/monetization`.
  */
 export async function fetchMonetizationConfig(): Promise<MobileMonetizationConfig> {
   const data = await getJson<Record<string, unknown>>('/api/config/monetization');
@@ -311,6 +489,24 @@ export function verifyPaymentOrder(params: {
   return postJson<MobileVerifiedPayment>('/api/payments/verify', params);
 }
 
+export async function sendPlanSmsNotification(params: {
+  mobileNumber: string;
+  message: string;
+}): Promise<{ queued: boolean; service: string; error?: string }> {
+  try {
+    return await postJson<{ queued: boolean; service: string; error?: string }>(
+      '/api/notifications/plan-sms',
+      params
+    );
+  } catch (err) {
+    return {
+      queued: false,
+      service: 'offline',
+      error: err instanceof Error ? err.message : 'Unable to reach notification service.',
+    };
+  }
+}
+
 export interface DiscoverSchemeResponse {
   scheme: MobileScheme;
   sources: Array<{ url: string; title?: string }>;
@@ -318,7 +514,7 @@ export interface DiscoverSchemeResponse {
 
 /**
  * Discovers a missing Central/State government scheme live via backend Gemini + Google Search
- * and syncs it into the backend Cloud Firestore DB & Vector index.
+ * and syncs it into the active Data Orchestrator (Path A / PostgreSQL+pgvector / Firestore).
  */
 export async function discoverScheme(params: {
   query: string;
@@ -348,3 +544,5 @@ export function mintVoiceToken(params: {
 }): Promise<{ token: string; sessionId: string; expiresAt: number; liveModel: string; wsPath: string }> {
   return postJson('/api/voice/session-token', params);
 }
+
+export { DEFAULT_MOBILE_MONETIZATION_CONFIG };

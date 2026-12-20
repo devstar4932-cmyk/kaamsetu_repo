@@ -9,25 +9,27 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from '../theme';
-import { extractDocument, type ExtractedField } from '../api/client';
-import type { MobileScheme } from '../data/schemes';
+import { extractDocument } from '../api/client';
+import type { MobileLanguage, MobileScheme, MobileUploadedDoc } from '../data/schemes';
 import type { MobileStrings } from '../data/i18n';
-import type { MobileGatedFeature } from '../data/monetization';
-
-export interface MobileSavedDoc {
-  id: string;
-  label: string;
-  schemeName: string;
-  excerptLines: string[];
-  fields: ExtractedField[];
-  savedAtLabel: string;
-}
+import {
+  getMobileDocCategoryLabel,
+  hydrateMobileDocFromVault,
+  inferMobileDocCategory,
+  MOBILE_DOC_CATEGORIES,
+  type MobileDocCategory,
+  type MobileGatedFeature,
+  type MobileSavedDoc,
+} from '../data/monetization';
 
 interface DocumentScreenProps {
   activeScheme: MobileScheme;
-  languageName: string;
+  uploadedDoc: MobileUploadedDoc | null;
+  onUploadedDocChange: (doc: MobileUploadedDoc | null) => void;
+  language: MobileLanguage;
   onConfirmToReport: () => void;
   onCheckFeatureAccess: (feature: MobileGatedFeature) => boolean;
   onRecordUsage: (feature: MobileGatedFeature) => void;
@@ -35,9 +37,9 @@ interface DocumentScreenProps {
   savedDocs: MobileSavedDoc[];
   onSaveToVault: (doc: {
     label: string;
-    schemeName: string;
-    excerptLines: string[];
-    fields: ExtractedField[];
+    category: MobileDocCategory;
+    uploadedDoc: MobileUploadedDoc;
+    scheme: Pick<MobileScheme, 'id' | 'name' | 'shortName'>;
   }) => void;
   onDeleteFromVault: (id: string) => void;
   strings: MobileStrings;
@@ -45,7 +47,9 @@ interface DocumentScreenProps {
 
 export function DocumentScreen({
   activeScheme,
-  languageName,
+  uploadedDoc,
+  onUploadedDocChange,
+  language,
   onConfirmToReport,
   onCheckFeatureAccess,
   onRecordUsage,
@@ -55,20 +59,23 @@ export function DocumentScreen({
   onDeleteFromVault,
   strings,
 }: DocumentScreenProps) {
-  const [excerptLines, setExcerptLines] = useState<string[]>([]);
-  const [fields, setFields] = useState<ExtractedField[]>([]);
-  const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [vaultLabel, setVaultLabel] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<MobileDocCategory>('identity_other');
   const [vaultNotice, setVaultNotice] = useState<string | null>(null);
 
-  // Reset uploaded document preview when switching schemes
   useEffect(() => {
-    setExcerptLines([]);
-    setFields([]);
-    setConfirmed(false);
     setError(null);
+    setVaultNotice(null);
+    Speech.stop();
+    setSpeaking(false);
+    if (uploadedDoc) {
+      setSelectedCategory(
+        inferMobileDocCategory(uploadedDoc.fileName, uploadedDoc.excerptTitle)
+      );
+    }
   }, [activeScheme.id]);
 
   const pickImage = async (fromCamera: boolean) => {
@@ -93,49 +100,122 @@ export function DocumentScreen({
     const asset = result.assets[0];
     setLoading(true);
     try {
+      const fileName = asset.fileName || 'paper_photo.jpg';
+      const mimeType = asset.mimeType || 'image/jpeg';
       const extracted = await extractDocument({
         base64Data: asset.base64!,
-        mimeType: asset.mimeType || 'image/jpeg',
-        fileName: asset.fileName || 'paper_photo.jpg',
+        mimeType,
+        fileName,
         schemeName: activeScheme.name,
-        languageName,
+        languageName: language.label,
       });
-      setExcerptLines(extracted.excerptLines || []);
-      setFields(extracted.fields || []);
-      setConfirmed(false);
+      const nextDoc: MobileUploadedDoc = {
+        fileName,
+        fileSize: 'Photo Scan',
+        mimeType,
+        pagesLabel: '1 page',
+        isSample: false,
+        excerptTitle: extracted.excerptTitle || 'PAPER EXCERPT',
+        excerptLines: extracted.excerptLines || [],
+        fields: extracted.fields || [],
+        confirmed: false,
+        extractedAtLabel: new Date().toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      };
+      onUploadedDocChange(nextDoc);
+      setSelectedCategory(inferMobileDocCategory(fileName, nextDoc.excerptTitle));
       onRecordUsage('document_scan');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to read paper photo via Spring Boot.');
+      setError(err instanceof Error ? err.message : 'Unable to read paper photo via backend.');
     } finally {
       setLoading(false);
     }
   };
 
+  const handleLoadSampleDoc = () => {
+    if (!activeScheme.sampleDoc) return;
+    setError(null);
+    const sample = activeScheme.sampleDoc;
+    const nextDoc: MobileUploadedDoc = {
+      fileName: sample.fileName,
+      fileSize: sample.fileSize,
+      mimeType: 'application/pdf',
+      pagesLabel: sample.pages,
+      isSample: true,
+      excerptTitle: sample.excerptTitle,
+      excerptLines: [...sample.excerptLines],
+      fields: sample.fields.map((f) => ({ ...f })),
+      confirmed: false,
+      extractedAtLabel: 'Sample extract',
+    };
+    onUploadedDocChange(nextDoc);
+    setSelectedCategory(inferMobileDocCategory(sample.fileName, sample.excerptTitle));
+  };
+
   const updateField = (id: string, value: string) => {
-    setFields((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, value, needsCheck: false } : f))
-    );
+    if (!uploadedDoc) return;
+    onUploadedDocChange({
+      ...uploadedDoc,
+      fields: uploadedDoc.fields.map((f) =>
+        f.id === id ? { ...f, value, needsCheck: false } : f
+      ),
+    });
+  };
+
+  const toggleConfirm = () => {
+    if (!uploadedDoc) return;
+    onUploadedDocChange({
+      ...uploadedDoc,
+      confirmed: !uploadedDoc.confirmed,
+    });
+  };
+
+  const handleToggleListen = () => {
+    if (!uploadedDoc) return;
+    if (speaking) {
+      Speech.stop();
+      setSpeaking(false);
+      return;
+    }
+    const text = [
+      uploadedDoc.excerptTitle,
+      ...uploadedDoc.excerptLines,
+      ...uploadedDoc.fields.map((f) => `${f.label}: ${f.value}`),
+    ].join('. ');
+    setSpeaking(true);
+    Speech.speak(text, {
+      language: language.bcp47,
+      onDone: () => setSpeaking(false),
+      onStopped: () => setSpeaking(false),
+      onError: () => setSpeaking(false),
+    });
   };
 
   const handleSaveVaultPress = () => {
     if (!onCheckFeatureAccess('document_vault')) {
       return;
     }
+    if (!uploadedDoc || uploadedDoc.fields.length === 0) {
+      setVaultNotice('Scan a paper or load a sample document first before saving.');
+      return;
+    }
     const cleanLabel = vaultLabel.trim() || `${activeScheme.shortName} Proof`;
     onSaveToVault({
       label: cleanLabel,
-      schemeName: activeScheme.shortName,
-      excerptLines,
-      fields,
+      category: selectedCategory,
+      uploadedDoc,
+      scheme: activeScheme,
     });
     setVaultLabel('');
     setVaultNotice(`Saved "${cleanLabel}" to Document Vault (Zero-PII redacted).`);
   };
 
   const handleLoadVaultDoc = (doc: MobileSavedDoc) => {
-    setExcerptLines(doc.excerptLines);
-    setFields(doc.fields.map((f) => ({ ...f })));
-    setConfirmed(false);
+    const hydrated = hydrateMobileDocFromVault(doc);
+    onUploadedDocChange(hydrated);
+    setSelectedCategory(doc.category);
     setVaultNotice(`Loaded "${doc.label}" from your Document Vault.`);
   };
 
@@ -157,6 +237,15 @@ export function DocumentScreen({
         </TouchableOpacity>
       </View>
 
+      {activeScheme.sampleDoc && !uploadedDoc ? (
+        <TouchableOpacity style={styles.sampleBtn} onPress={handleLoadSampleDoc}>
+          <Ionicons name="document-text-outline" size={16} color={COLORS.primary} />
+          <Text style={styles.sampleBtnText}>
+            {strings.document.trySample} ({activeScheme.sampleDoc.fileName})
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+
       {loading && (
         <View style={styles.loadingCard}>
           <ActivityIndicator color={COLORS.primary} />
@@ -166,20 +255,50 @@ export function DocumentScreen({
 
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-      {fields.length === 0 ? (
+      {!uploadedDoc || uploadedDoc.fields.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>No document uploaded yet</Text>
           <Text style={styles.sub}>
             Expected proof for {activeScheme.shortName}:{' '}
             {activeScheme.documentHint || 'Identity and eligibility certificate'}. Use Camera Scan,
-            Photo Gallery, or load a saved document from your Document Vault below.
+            Photo Gallery, Try Sample Paper, or load from your Document Vault below.
           </Text>
         </View>
       ) : (
         <>
           <View style={styles.excerptCard}>
-            <Text style={styles.eyebrow}>{strings.document.excerptEyebrow}</Text>
-            {excerptLines.map((line, i) => (
+            <View style={styles.excerptHeaderRow}>
+              <Text style={styles.eyebrow}>{uploadedDoc.excerptTitle || strings.document.excerptEyebrow}</Text>
+              <View style={styles.excerptActions}>
+                <TouchableOpacity style={styles.miniChipBtn} onPress={handleToggleListen}>
+                  <Ionicons
+                    name={speaking ? 'stop' : 'volume-high-outline'}
+                    size={13}
+                    color={COLORS.primary}
+                  />
+                  <Text style={styles.miniChipText}>
+                    {speaking ? strings.document.stopExcerpt : strings.document.listenExcerpt}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.miniChipBtn}
+                  onPress={() => {
+                    Speech.stop();
+                    setSpeaking(false);
+                    onUploadedDocChange(null);
+                  }}
+                >
+                  <Ionicons name="trash-outline" size={13} color={COLORS.error} />
+                  <Text style={[styles.miniChipText, { color: COLORS.error }]}>
+                    {strings.document.discardDoc}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+            <Text style={styles.fileMetaLine}>
+              {uploadedDoc.fileName} · {uploadedDoc.fileSize} · {uploadedDoc.pagesLabel}
+            </Text>
+            {uploadedDoc.excerptLines.map((line, i) => (
               <Text key={i} style={styles.excerptLine}>
                 {line}
               </Text>
@@ -188,7 +307,7 @@ export function DocumentScreen({
 
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{strings.document.reviewTitle}</Text>
-            {fields.map((field) => {
+            {uploadedDoc.fields.map((field) => {
               const warn = field.needsCheck || field.confidence < 0.78;
               return (
                 <View key={field.id} style={styles.fieldGroup}>
@@ -206,7 +325,7 @@ export function DocumentScreen({
                           { color: warn ? COLORS.onWarningContainer : COLORS.onSuccessContainer },
                         ]}
                       >
-                        {field.confidence.toFixed(2)}
+                        {Math.round(field.confidence * 100)}%
                       </Text>
                     </View>
                   </View>
@@ -215,16 +334,16 @@ export function DocumentScreen({
                     value={field.value}
                     onChangeText={(txt: string) => updateField(field.id, txt)}
                   />
+                  {field.helperNote ? (
+                    <Text style={styles.helperNote}>{field.helperNote}</Text>
+                  ) : null}
                 </View>
               );
             })}
 
-            <TouchableOpacity
-              style={styles.checkRow}
-              onPress={() => setConfirmed((prev) => !prev)}
-            >
+            <TouchableOpacity style={styles.checkRow} onPress={toggleConfirm}>
               <Ionicons
-                name={confirmed ? 'checkbox' : 'square-outline'}
+                name={uploadedDoc.confirmed ? 'checkbox' : 'square-outline'}
                 size={22}
                 color={COLORS.primary}
               />
@@ -232,8 +351,8 @@ export function DocumentScreen({
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.confirmBtn, !confirmed && styles.confirmBtnDisabled]}
-              disabled={!confirmed}
+              style={[styles.confirmBtn, !uploadedDoc.confirmed && styles.confirmBtnDisabled]}
+              disabled={!uploadedDoc.confirmed}
               onPress={onConfirmToReport}
             >
               <Text style={styles.confirmBtnText}>{strings.document.confirmButton}</Text>
@@ -250,13 +369,39 @@ export function DocumentScreen({
             size={18}
             color={COLORS.primary}
           />
-          <Text style={styles.vaultTitle}>Document Vault (Save for Future Schemes)</Text>
+          <Text style={styles.vaultTitle}>{strings.document.vaultTitle}</Text>
         </View>
         <Text style={styles.vaultSub}>
           {canUseVault
             ? 'Save verified document details once and reuse them across future schemes. Aadhaar, PAN & bank numbers are redacted automatically.'
             : 'Plus & CSC Partner subscribers can store verified document details (Zero-PII) and reuse them in 1 tap on any future scheme.'}
         </Text>
+
+        {canUseVault && uploadedDoc && (
+          <>
+            <Text style={styles.categoryLabel}>{strings.document.categoryLabel}</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.categoryRow}
+            >
+              {MOBILE_DOC_CATEGORIES.map((cat) => {
+                const active = selectedCategory === cat.id;
+                return (
+                  <TouchableOpacity
+                    key={cat.id}
+                    style={[styles.catChip, active && styles.catChipActive]}
+                    onPress={() => setSelectedCategory(cat.id)}
+                  >
+                    <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
+                      {getMobileDocCategoryLabel(cat.id, language.code)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </>
+        )}
 
         {canUseVault ? (
           <View style={styles.vaultSaveRow}>
@@ -287,14 +432,15 @@ export function DocumentScreen({
                 <View style={{ flex: 1 }}>
                   <Text style={styles.vaultItemTitle}>{doc.label}</Text>
                   <Text style={styles.vaultItemMeta}>
-                    {doc.fields.length} fields · {doc.savedAtLabel}
+                    {getMobileDocCategoryLabel(doc.category, language.code)} · {doc.fields.length}{' '}
+                    fields · {doc.savedAtLabel}
                   </Text>
                 </View>
                 <TouchableOpacity
                   style={styles.vaultUseBtn}
                   onPress={() => handleLoadVaultDoc(doc)}
                 >
-                  <Text style={styles.vaultUseBtnText}>Use</Text>
+                  <Text style={styles.vaultUseBtnText}>{strings.document.loadVault}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => onDeleteFromVault(doc.id)}>
                   <Ionicons name="trash-outline" size={16} color={COLORS.error} />
@@ -302,7 +448,9 @@ export function DocumentScreen({
               </View>
             ))}
           </View>
-        ) : null}
+        ) : (
+          <Text style={styles.vaultEmptyText}>{strings.document.vaultEmpty}</Text>
+        )}
       </View>
     </ScrollView>
   );
@@ -338,6 +486,17 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
   },
   actionBtnOutlineText: { color: COLORS.primary, fontWeight: '700', fontSize: 13 },
+  sampleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: RADII.sm,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  sampleBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   loadingCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -356,9 +515,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.outlineVariant,
     padding: 14,
-    gap: 4,
+    gap: 5,
   },
-  eyebrow: { fontSize: 11, fontWeight: '700', color: COLORS.primary, marginBottom: 2 },
+  excerptHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  excerptActions: { flexDirection: 'row', gap: 6 },
+  miniChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.surfaceLowest,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  miniChipText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
+  fileMetaLine: { fontSize: 11, color: COLORS.onSurfaceVariant, fontWeight: '600' },
+  eyebrow: { fontSize: 11, fontWeight: '700', color: COLORS.primary, flexShrink: 1 },
   excerptLine: { fontSize: 12, color: COLORS.onSurface, lineHeight: 18 },
   card: {
     backgroundColor: COLORS.surfaceLowest,
@@ -384,6 +563,7 @@ const styles = StyleSheet.create({
     color: COLORS.onSurface,
     backgroundColor: COLORS.surfaceLowest,
   },
+  helperNote: { fontSize: 11, color: COLORS.onSurfaceVariant },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
   checkLabel: { flex: 1, fontSize: 13, color: COLORS.onSurface, fontWeight: '600' },
   confirmBtn: {
@@ -405,6 +585,19 @@ const styles = StyleSheet.create({
   vaultHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   vaultTitle: { fontSize: 14, fontWeight: '700', color: COLORS.onSurface, flex: 1 },
   vaultSub: { fontSize: 12, lineHeight: 17, color: COLORS.onSurfaceVariant },
+  categoryLabel: { fontSize: 11, fontWeight: '700', color: COLORS.onSurfaceVariant },
+  categoryRow: { flexDirection: 'row', gap: 6 },
+  catChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    backgroundColor: COLORS.surfaceLow,
+  },
+  catChipActive: { backgroundColor: COLORS.primaryTint, borderColor: COLORS.primary },
+  catChipText: { fontSize: 11, fontWeight: '600', color: COLORS.onSurfaceVariant },
+  catChipTextActive: { color: COLORS.primary, fontWeight: '700' },
   vaultSaveRow: { flexDirection: 'row', gap: 8 },
   vaultInput: {
     flex: 1,
@@ -456,4 +649,5 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   vaultUseBtnText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
+  vaultEmptyText: { fontSize: 11, color: COLORS.onSurfaceVariant, fontStyle: 'italic' },
 });

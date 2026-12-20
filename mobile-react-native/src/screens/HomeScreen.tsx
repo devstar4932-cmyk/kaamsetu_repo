@@ -1,44 +1,104 @@
-import React from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from '../theme';
-import type { MobileScheme } from '../data/schemes';
+import type {
+  MobileChecklistEvaluatedItem,
+  MobileScheme,
+  MobileUploadedDoc,
+} from '../data/schemes';
+import type { MobileDataProviderSource } from '../data/monetization';
 import type { MobileStrings } from '../data/i18n';
 
-export type MobileTabTarget = 'home' | 'schemes' | 'voice' | 'report' | 'document' | 'plans';
+export type MobileTabTarget =
+  | 'home'
+  | 'schemes'
+  | 'intake'
+  | 'voice'
+  | 'document'
+  | 'report'
+  | 'plans';
 
 interface HomeScreenProps {
   schemes: MobileScheme[];
   activeScheme: MobileScheme;
+  evaluatedChecklist: MobileChecklistEvaluatedItem[];
+  uploadedDoc: MobileUploadedDoc | null;
   hasActiveSession: boolean;
   catalogSource: 'live' | 'offline';
+  activeDataProviderSource: MobileDataProviderSource;
+  backendBaseUrl: string;
   loadingCatalog: boolean;
   onRetrySync: () => void;
-  onSelectScheme: (schemeId: string, destination: 'voice' | 'document' | 'report') => void;
+  onSaveBackendUrl: (url: string) => void;
+  onResetBackendUrl: () => void;
+  onSelectScheme: (
+    schemeId: string,
+    destination: 'intake' | 'voice' | 'document' | 'report'
+  ) => void;
+  onQuickSearch: (query: string) => void;
   onClearSession: () => void;
   onNavigateTab: (tab: MobileTabTarget) => void;
   strings: MobileStrings;
 }
 
+function formatProviderSourceLabel(
+  catalogSource: 'live' | 'offline',
+  provider: MobileDataProviderSource,
+  strings: MobileStrings
+): string {
+  if (catalogSource === 'offline') {
+    return strings.home.offlineBadge;
+  }
+  if (provider === 'postgres_pgvector') return `${strings.home.liveCatalogBadge} · pgvector`;
+  if (provider === 'firestore') return `${strings.home.liveCatalogBadge} · Firestore`;
+  return `${strings.home.liveCatalogBadge} · Path A`;
+}
+
 export function HomeScreen({
   schemes,
   activeScheme,
+  evaluatedChecklist,
+  uploadedDoc,
   hasActiveSession,
   catalogSource,
+  activeDataProviderSource,
+  backendBaseUrl,
   loadingCatalog,
   onRetrySync,
+  onSaveBackendUrl,
+  onResetBackendUrl,
   onSelectScheme,
+  onQuickSearch,
   onClearSession,
   onNavigateTab,
   strings,
 }: HomeScreenProps) {
-  const readyCount = activeScheme.checklist.filter((c) => c.status === 'ready').length;
-  const totalCount = activeScheme.checklist.length;
+  const [quickQuery, setQuickQuery] = useState('');
+  const [showServerEditor, setShowServerEditor] = useState(false);
+  const [draftUrl, setDraftUrl] = useState(backendBaseUrl);
+
+  const readyCount = evaluatedChecklist.filter((c) => c.status === 'ready').length;
+  const totalCount = evaluatedChecklist.length;
   const featured = schemes.slice(0, 6);
+
+  const submitQuickSearch = () => {
+    const clean = quickQuery.trim();
+    if (!clean) return;
+    onQuickSearch(clean);
+  };
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Live DB Sync Strip */}
+      {/* Live DB Sync & Path A Status Strip */}
       <View style={styles.syncRow}>
         <View style={styles.syncBadge}>
           <Ionicons
@@ -57,24 +117,91 @@ export function HomeScreen({
               },
             ]}
           >
-            {catalogSource === 'live'
-              ? `${strings.home.liveCatalogBadge} · ${schemes.length}`
-              : strings.home.offlineBadge}
+            {formatProviderSourceLabel(catalogSource, activeDataProviderSource, strings)} ·{' '}
+            {schemes.length}
           </Text>
         </View>
-        {loadingCatalog ? (
-          <ActivityIndicator size="small" color={COLORS.primary} />
-        ) : catalogSource === 'offline' ? (
-          <TouchableOpacity onPress={onRetrySync}>
-            <Text style={styles.linkText}>{strings.home.retrySync}</Text>
+
+        <View style={styles.syncRightRow}>
+          {loadingCatalog ? (
+            <ActivityIndicator size="small" color={COLORS.primary} />
+          ) : (
+            <TouchableOpacity onPress={onRetrySync}>
+              <Text style={styles.linkText}>{strings.home.retrySync}</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={styles.serverChip}
+            onPress={() => {
+              setDraftUrl(backendBaseUrl);
+              setShowServerEditor((prev) => !prev);
+            }}
+          >
+            <Ionicons name="server-outline" size={12} color={COLORS.primary} />
+            <Text style={styles.serverChipText}>{strings.home.backendUrlBtn}</Text>
           </TouchableOpacity>
-        ) : null}
+        </View>
       </View>
+
+      {showServerEditor && (
+        <View style={styles.serverEditorCard}>
+          <Text style={styles.serverEditorHint}>
+            Backend API URL (Express :3000 or Spring Boot :8080, e.g. http://192.168.1.5:3000)
+          </Text>
+          <TextInput
+            style={styles.serverInput}
+            value={draftUrl}
+            onChangeText={setDraftUrl}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="http://localhost:3000"
+            placeholderTextColor={COLORS.onSurfaceVariant}
+          />
+          <View style={styles.serverEditorActions}>
+            <TouchableOpacity
+              style={styles.resumeBtn}
+              onPress={() => {
+                onSaveBackendUrl(draftUrl);
+                setShowServerEditor(false);
+              }}
+            >
+              <Text style={styles.resumeBtnText}>{strings.home.backendUrlSave}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.outlineBtn}
+              onPress={() => {
+                onResetBackendUrl();
+                setShowServerEditor(false);
+              }}
+            >
+              <Text style={styles.outlineBtnText}>{strings.home.backendUrlReset}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       {/* Prepare with confidence card */}
       <View style={styles.heroCard}>
         <Text style={styles.heroTitle}>{strings.home.heroTitle}</Text>
         <Text style={styles.heroSub}>{strings.home.heroSub}</Text>
+
+        {/* Quick Scheme Search Box */}
+        <View style={styles.quickSearchWrap}>
+          <Ionicons name="search" size={16} color={COLORS.onSurfaceVariant} />
+          <TextInput
+            style={styles.quickSearchInput}
+            value={quickQuery}
+            onChangeText={setQuickQuery}
+            placeholder={strings.directory.searchPlaceholder}
+            placeholderTextColor={COLORS.onSurfaceVariant}
+            onSubmitEditing={submitQuickSearch}
+          />
+          {quickQuery.trim().length > 0 && (
+            <TouchableOpacity style={styles.quickGoBtn} onPress={submitQuickSearch}>
+              <Ionicons name="arrow-forward" size={15} color={COLORS.onPrimary} />
+            </TouchableOpacity>
+          )}
+        </View>
 
         <TouchableOpacity
           style={styles.primaryCta}
@@ -139,25 +266,23 @@ export function HomeScreen({
             <Text style={styles.sessionTitle}>{activeScheme.name}</Text>
             <Text style={styles.sessionMeta}>
               {activeScheme.stateLabel} · {activeScheme.portalLabel}
+              {uploadedDoc?.confirmed ? ` · Verified (${uploadedDoc.fileName})` : ''}
             </Text>
             <View style={styles.sessionActions}>
               <TouchableOpacity
                 style={styles.resumeBtn}
+                onPress={() => onNavigateTab('intake')}
+              >
+                <Text style={styles.resumeBtnText}>{strings.report.editAnswers}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.outlineBtn}
                 onPress={() => onNavigateTab('report')}
               >
-                <Text style={styles.resumeBtnText}>{strings.home.resumeReport}</Text>
+                <Text style={styles.outlineBtnText}>{strings.home.resumeReport}</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.outlineBtn}
-                onPress={() => onNavigateTab('document')}
-              >
-                <Text style={styles.outlineBtnText}>{strings.home.scanPaper}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.outlineBtn}
-                onPress={onClearSession}
-              >
-                <Text style={styles.outlineBtnText}>Clear</Text>
+              <TouchableOpacity style={styles.outlineBtn} onPress={onClearSession}>
+                <Text style={styles.outlineBtnText}>{strings.home.clearBtn}</Text>
               </TouchableOpacity>
             </View>
           </>
@@ -167,14 +292,12 @@ export function HomeScreen({
               <Text style={styles.eyebrow}>{strings.home.currentSession}</Text>
               <View style={[styles.readyPill, { backgroundColor: COLORS.surfaceLow }]}>
                 <Text style={[styles.readyPillText, { color: COLORS.onSurfaceVariant }]}>
-                  No scheme selected
+                  {strings.home.noSchemeSelected}
                 </Text>
               </View>
             </View>
-            <Text style={styles.sessionTitle}>No active scheme session</Text>
-            <Text style={styles.sessionMeta}>
-              Ask by voice across all schemes, or tap a scheme below to begin a checklist.
-            </Text>
+            <Text style={styles.sessionTitle}>{strings.home.noActiveSession}</Text>
+            <Text style={styles.sessionMeta}>{strings.home.noActiveSessionSub}</Text>
             <View style={styles.sessionActions}>
               <TouchableOpacity
                 style={styles.resumeBtn}
@@ -193,7 +316,7 @@ export function HomeScreen({
         )}
       </View>
 
-      {/* Featured Schemes from Live DB */}
+      {/* Featured Schemes from Synced Store */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>{strings.home.popularSchemes}</Text>
         <TouchableOpacity onPress={() => onNavigateTab('schemes')}>
@@ -208,7 +331,7 @@ export function HomeScreen({
           key={scheme.id}
           style={styles.schemeRow}
           activeOpacity={0.8}
-          onPress={() => onSelectScheme(scheme.id, 'report')}
+          onPress={() => onSelectScheme(scheme.id, 'intake')}
         >
           <View style={styles.schemeRowBody}>
             <Text
@@ -224,7 +347,9 @@ export function HomeScreen({
               {scheme.summary}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={COLORS.onSurfaceVariant} />
+          <View style={styles.preparePill}>
+            <Text style={styles.preparePillText}>{strings.home.prepareBtn}</Text>
+          </View>
         </TouchableOpacity>
       ))}
     </ScrollView>
@@ -238,6 +363,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   syncBadge: {
     flexDirection: 'row',
@@ -249,8 +375,42 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     paddingHorizontal: 10,
     paddingVertical: 5,
+    flexShrink: 1,
   },
   syncText: { fontSize: 11, fontWeight: '700' },
+  syncRightRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  serverChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceLowest,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+  },
+  serverChipText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
+  serverEditorCard: {
+    backgroundColor: COLORS.surfaceLowest,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    padding: 12,
+    gap: 8,
+  },
+  serverEditorHint: { fontSize: 11, color: COLORS.onSurfaceVariant },
+  serverInput: {
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 12,
+    color: COLORS.onSurface,
+    backgroundColor: COLORS.surfaceLow,
+  },
+  serverEditorActions: { flexDirection: 'row', gap: 8 },
   heroCard: {
     backgroundColor: COLORS.surfaceLowest,
     borderRadius: RADII.card,
@@ -260,7 +420,28 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   heroTitle: { fontSize: 22, fontWeight: '700', color: COLORS.onSurface },
-  heroSub: { fontSize: 13, lineHeight: 19, color: COLORS.onSurfaceVariant, marginBottom: 4 },
+  heroSub: { fontSize: 13, lineHeight: 19, color: COLORS.onSurfaceVariant },
+  quickSearchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.surfaceLow,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    borderRadius: RADII.md,
+    paddingHorizontal: 10,
+    height: 40,
+    marginBottom: 2,
+  },
+  quickSearchInput: { flex: 1, fontSize: 13, color: COLORS.onSurface },
+  quickGoBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   primaryCta: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -308,7 +489,7 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 6,
   },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 0.8, color: COLORS.primary },
   readyPill: {
     backgroundColor: COLORS.successContainer,
@@ -319,24 +500,25 @@ const styles = StyleSheet.create({
   readyPillText: { fontSize: 11, fontWeight: '700', color: COLORS.onSuccessContainer },
   sessionTitle: { fontSize: 16, fontWeight: '700', color: COLORS.onSurface, marginTop: 2 },
   sessionMeta: { fontSize: 12, color: COLORS.onSurfaceVariant },
-  sessionActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  sessionActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   resumeBtn: {
     flex: 1,
     backgroundColor: COLORS.primary,
     paddingVertical: 10,
+    paddingHorizontal: 12,
     borderRadius: RADII.sm,
     alignItems: 'center',
   },
-  resumeBtnText: { color: COLORS.onPrimary, fontSize: 13, fontWeight: '700' },
+  resumeBtnText: { color: COLORS.onPrimary, fontSize: 12, fontWeight: '700' },
   outlineBtn: {
     paddingVertical: 10,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.outlineVariant,
     alignItems: 'center',
   },
-  outlineBtnText: { color: COLORS.primary, fontSize: 13, fontWeight: '700' },
+  outlineBtnText: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -359,4 +541,11 @@ const styles = StyleSheet.create({
   schemeTag: { fontSize: 11, fontWeight: '700' },
   schemeName: { fontSize: 15, fontWeight: '700', color: COLORS.onSurface },
   schemeSummary: { fontSize: 12, color: COLORS.onSurfaceVariant, lineHeight: 17 },
+  preparePill: {
+    backgroundColor: COLORS.primaryTint,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.sm,
+  },
+  preparePillText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
 });
