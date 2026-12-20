@@ -18,16 +18,15 @@ export interface DataProviderHealthEntry {
 }
 
 export interface DataProviderStatusReport {
-  configuredMode: DataProviderMode;
+  requestedMode: DataProviderMode;
   activeSource: DataProviderSource;
   fallbackUsed: boolean;
-  decisionReason: string;
-  priorityOrder: DataProviderSource[];
-  availableSources: DataProviderSource[];
+  reason: string;
+  priorityOrder?: DataProviderSource[];
   cacheTtlMinutes: number;
   syncNonce: string;
-  lastGlobalSyncIso: string | null;
-  providers: Record<DataProviderSource, DataProviderHealthEntry>;
+  lastSyncIso: string;
+  providers: DataProviderHealthEntry[];
 }
 
 export interface PlanServiceDefinition {

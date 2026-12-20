@@ -911,6 +911,81 @@ export async function removeCoAdmin(uid: string): Promise<void> {
   }
 }
 
+const DEFAULT_PRIORITY_ORDER: DataProviderMode[] = ['in_memory', 'postgres_pgvector', 'firestore'];
+
+function normalizeDataProviderStatusReport(raw: unknown): DataProviderStatusReport | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  const rawProviders = d.providers;
+  const providersList: DataProviderStatusReport['providers'] = [];
+
+  if (Array.isArray(rawProviders)) {
+    for (const item of rawProviders) {
+      if (!item || typeof item !== 'object') continue;
+      const p = item as Record<string, unknown>;
+      const source = p.source;
+      if (source !== 'in_memory' && source !== 'postgres_pgvector' && source !== 'firestore') {
+        continue;
+      }
+      providersList.push({
+        source,
+        label: String(p.label || source),
+        available: Boolean(p.available),
+        configured: Boolean(p.configured),
+        schemeCount: Number(p.schemeCount) || 0,
+        vectorCount: Number(p.vectorCount) || 0,
+        pgVectorEnabled: typeof p.pgVectorEnabled === 'boolean' ? p.pgVectorEnabled : undefined,
+        latencyMs: typeof p.latencyMs === 'number' ? p.latencyMs : undefined,
+        lastSyncIso: typeof p.lastSyncIso === 'string' ? p.lastSyncIso : undefined,
+        reason: typeof p.reason === 'string' ? p.reason : undefined,
+      });
+    }
+  } else if (rawProviders && typeof rawProviders === 'object') {
+    for (const [k, item] of Object.entries(rawProviders as Record<string, unknown>)) {
+      if (!item || typeof item !== 'object') continue;
+      const p = item as Record<string, unknown>;
+      const source = p.source || k;
+      if (source !== 'in_memory' && source !== 'postgres_pgvector' && source !== 'firestore') {
+        continue;
+      }
+      providersList.push({
+        source,
+        label: String(p.label || source),
+        available: Boolean(p.available),
+        configured: Boolean(p.configured),
+        schemeCount: Number(p.schemeCount) || 0,
+        vectorCount: Number(p.vectorCount) || 0,
+        pgVectorEnabled: typeof p.pgVectorEnabled === 'boolean' ? p.pgVectorEnabled : undefined,
+        latencyMs: typeof p.latencyMs === 'number' ? p.latencyMs : undefined,
+        lastSyncIso: typeof p.lastSyncIso === 'string' ? p.lastSyncIso : undefined,
+        reason: typeof p.reason === 'string' ? p.reason : undefined,
+      });
+    }
+  }
+
+  const activeSource =
+    d.activeSource === 'postgres_pgvector' || d.activeSource === 'firestore'
+      ? d.activeSource
+      : 'in_memory';
+
+  return {
+    requestedMode: normalizeDataProviderMode(d.requestedMode ?? d.configuredMode),
+    activeSource,
+    fallbackUsed: Boolean(d.fallbackUsed),
+    reason: String(d.reason || d.decisionReason || 'Auto priority active (Path A In-Memory first).'),
+    priorityOrder: Array.isArray(d.priorityOrder)
+      ? d.priorityOrder.filter(
+          (s): s is 'in_memory' | 'postgres_pgvector' | 'firestore' =>
+            s === 'in_memory' || s === 'postgres_pgvector' || s === 'firestore'
+        )
+      : (DEFAULT_PRIORITY_ORDER.slice(0) as Array<'in_memory' | 'postgres_pgvector' | 'firestore'>),
+    cacheTtlMinutes: normalizeDataCacheTtlMinutes(d.cacheTtlMinutes),
+    syncNonce: sanitizeDataSyncNonce(d.syncNonce),
+    lastSyncIso: String(d.lastSyncIso || d.lastGlobalSyncIso || new Date().toISOString()),
+    providers: providersList,
+  };
+}
+
 export async function fetchDataProviderStatus(
   forceProbe = false
 ): Promise<DataProviderStatusReport | null> {
@@ -920,7 +995,8 @@ export async function fetchDataProviderStatus(
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) return null;
-    return (await res.json()) as DataProviderStatusReport;
+    const json = (await res.json()) as unknown;
+    return normalizeDataProviderStatusReport(json);
   } catch {
     return null;
   }
@@ -963,13 +1039,31 @@ export async function syncAllDataProviders(params: {
   if (!res.ok) {
     throw new Error(String(body.error || body.message || `Data engine sync failed (${res.status}).`));
   }
-  return body as unknown as {
-    ok: boolean;
-    syncNonce: string;
-    schemeCount: number;
-    vectorCount: number;
-    postgresSynced: boolean;
-    status: DataProviderStatusReport;
+  const normalizedStatus = normalizeDataProviderStatusReport(body.status);
+  const inMemoryEntry = normalizedStatus?.providers.find((p) => p.source === 'in_memory');
+  return {
+    ok: Boolean(body.ok ?? true),
+    syncNonce: normalizedStatus?.syncNonce || sanitizeDataSyncNonce(body.syncNonce || params.syncNonce),
+    schemeCount:
+      Number(body.schemeCount) ||
+      inMemoryEntry?.schemeCount ||
+      (Array.isArray(params.schemes) ? params.schemes.length : 0),
+    vectorCount:
+      Number(body.vectorCount) ||
+      inMemoryEntry?.vectorCount ||
+      (Array.isArray(params.vectors) ? params.vectors.length : 0),
+    postgresSynced: Boolean(body.postgresSynced),
+    status: normalizedStatus || {
+      requestedMode: params.mode || 'auto',
+      activeSource: 'in_memory',
+      fallbackUsed: false,
+      reason: 'Synced.',
+      priorityOrder: ['in_memory', 'postgres_pgvector', 'firestore'],
+      cacheTtlMinutes: normalizeDataCacheTtlMinutes(params.cacheTtlMinutes),
+      syncNonce: sanitizeDataSyncNonce(params.syncNonce),
+      lastSyncIso: new Date().toISOString(),
+      providers: [],
+    },
   };
 }
 

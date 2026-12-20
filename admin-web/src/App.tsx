@@ -686,7 +686,7 @@ export default function App() {
       setDataProviderStatus(report);
       setDataProviderFeedback({
         type: 'success',
-        message: `Live availability probed: ${report.decisionReason}`,
+        message: `Live availability probed: ${report.reason}`,
       });
     } catch (err) {
       setDataProviderFeedback({
@@ -2311,8 +2311,8 @@ export default function App() {
                       Multi-Store Data Orchestrator (Path A In-Memory · PostgreSQL + pgvector · Cloud Firestore)
                     </h2>
                     <p className="text-xs text-on-surface-variant mt-1">
-                      {dataProviderStatus
-                        ? dataProviderStatus.decisionReason
+                      {dataProviderStatus?.reason
+                        ? dataProviderStatus.reason
                         : 'Probe backend health across In-Memory RAM, PostgreSQL + pgvector, and Cloud Firestore, and push latest schemes/config to all stores.'}
                     </p>
                   </div>
@@ -2380,7 +2380,9 @@ export default function App() {
                       },
                     ] as const
                   ).map(({ source, fallbackTitle, hint }) => {
-                    const entry = dataProviderStatus?.providers?.[source];
+                    const entry = Array.isArray(dataProviderStatus?.providers)
+                      ? dataProviderStatus.providers.find((p) => p.source === source)
+                      : undefined;
                     const isWinner = dataProviderStatus?.activeSource === source;
                     return (
                       <div
@@ -2442,7 +2444,12 @@ export default function App() {
                       <strong className="text-on-surface">{dataProviderStatus.cacheTtlMinutes}m</strong>
                     </span>
                     <span>
-                      Priority Order: {dataProviderStatus.priorityOrder.join(' → ')}
+                      Priority Order:{' '}
+                      {(Array.isArray(dataProviderStatus.priorityOrder) &&
+                      dataProviderStatus.priorityOrder.length > 0
+                        ? dataProviderStatus.priorityOrder
+                        : ['in_memory', 'postgres_pgvector', 'firestore']
+                      ).join(' → ')}
                     </span>
                   </div>
                 )}
