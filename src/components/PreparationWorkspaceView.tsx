@@ -165,9 +165,15 @@ export function PreparationWorkspaceView({
           checklistSummary,
         }),
       });
-      const data = (await res.json()) as { answer?: string; error?: string; privacyWarning?: string | null };
+      const rawBody = await res.text();
+      let data: { answer?: string; error?: string; privacyWarning?: string | null } = {};
+      try {
+        data = JSON.parse(rawBody) as typeof data;
+      } catch {
+        throw new Error(rawBody.trim().slice(0, 180) || `Could not reach assistant (${res.status}).`);
+      }
       if (!res.ok) {
-        throw new Error(data.error || 'Could not reach assistant.');
+        throw new Error(data.error || `Could not reach assistant (${res.status}).`);
       }
 
       onAddChatMessage({

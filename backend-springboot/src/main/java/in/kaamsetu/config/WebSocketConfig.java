@@ -25,13 +25,15 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
   @Override
   public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-    String[] origins = Arrays.stream((allowedOrigins == null ? "" : allowedOrigins).split(","))
-        .map(String::trim)
-        .map(s -> s.replaceAll("/+$", ""))
-        .filter(s -> !s.isEmpty() && !"*".equals(s) && (s.startsWith("http://") || s.startsWith("https://")))
-        .toArray(String[]::new);
+    java.util.List<String> patterns = new java.util.ArrayList<>(
+        Arrays.stream((allowedOrigins == null ? "" : allowedOrigins).split(","))
+            .map(String::trim)
+            .map(s -> s.replaceAll("/+$", ""))
+            .filter(s -> !s.isEmpty() && !"*".equals(s) && (s.startsWith("http://") || s.startsWith("https://")))
+            .toList());
+    patterns.add("https://*.cloudshell.dev");
 
     registry.addHandler(liveVoiceHandler, "/ws/live")
-        .setAllowedOrigins(origins);
+        .setAllowedOriginPatterns(patterns.toArray(String[]::new));
   }
 }

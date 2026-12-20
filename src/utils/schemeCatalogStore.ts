@@ -204,11 +204,19 @@ export async function discoverAndSyncSchemeFromSearch(
     body: JSON.stringify({ query: cleanQuery, stateName }),
   });
 
-  const data = (await res.json()) as {
+  const rawBody = await res.text();
+  let data: {
     scheme?: SchemeDefinition;
     sources?: GroundedSource[];
     error?: string;
-  };
+  } = {};
+  try {
+    data = JSON.parse(rawBody) as typeof data;
+  } catch {
+    throw new Error(
+      rawBody.trim().slice(0, 180) || `Live scheme search failed (${res.status}).`
+    );
+  }
   if (!res.ok || !data.scheme) {
     throw new Error(data.error || `Live scheme search failed (${res.status}).`);
   }

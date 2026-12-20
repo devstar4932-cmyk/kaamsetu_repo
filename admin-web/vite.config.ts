@@ -11,6 +11,11 @@ export default defineConfig({
       '/api': {
         target: process.env.SPRING_BOOT_URL || 'http://127.0.0.1:8080',
         changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq) => {
+            proxyReq.setHeader('origin', 'http://localhost:3001');
+          });
+        },
       },
     },
   },

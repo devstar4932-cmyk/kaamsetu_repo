@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Mic, Volume2, Square, Send, Loader2, AlertTriangle, Radio } from 'lucide-react';
+import { Mic, Volume2, Square, Send, Loader2, AlertTriangle, Radio, Lock } from 'lucide-react';
 import { detectSensitiveNumbers } from '../data/schemes';
 import { apiUrl } from '../utils/apiBase';
 import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
@@ -20,6 +20,10 @@ interface VoiceAssistantViewProps {
   language: string;
   activeScheme: SchemeDefinition;
   evaluatedChecklist: ChecklistEvaluatedItem[];
+  voiceQueriesUsed: number;
+  freeVoiceQueryLimit: number;
+  isPaidSubscriber: boolean;
+  gateLiveVoice: boolean;
   onNavigate: (view: AppView) => void;
   onCheckFeatureAccess: (feature: GatedFeature) => boolean;
   onRecordUsage: (feature: 'voice_query') => void;
@@ -42,13 +46,20 @@ export function VoiceAssistantView({
   language,
   activeScheme,
   evaluatedChecklist,
+  voiceQueriesUsed,
+  freeVoiceQueryLimit,
+  isPaidSubscriber,
+  gateLiveVoice,
   onNavigate,
   onCheckFeatureAccess,
   onRecordUsage,
 }: VoiceAssistantViewProps) {
+  const isHi = language === 'hi';
   const t = getStrings(language);
   const p = getPageStrings(language);
   const langOpt = getLanguageOption(language);
+  const remainingFreeVoice = Math.max(0, freeVoiceQueryLimit - voiceQueriesUsed);
+  const liveVoiceLocked = gateLiveVoice && !isPaidSubscriber;
 
   const [voiceMode, setVoiceMode] = useState<'record' | 'live'>('record');
   const [liveConnecting, setLiveConnecting] = useState(false);
@@ -138,14 +149,24 @@ export function VoiceAssistantView({
           checklistSummary,
         }),
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         answer?: string;
         followUps?: string[];
         privacyWarning?: string | null;
         error?: string;
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawText) as typeof data;
+      } catch {
+        throw new Error(
+          res.ok
+            ? 'Received an unexpected response from the backend.'
+            : rawText.trim().slice(0, 180) || `Voice service unavailable (${res.status}).`
+        );
+      }
       if (!res.ok) {
-        throw new Error(data.error || 'Could not reach voice assistant.');
+        throw new Error(data.error || `Could not reach voice assistant (${res.status}).`);
       }
 
       const replyText =
@@ -428,10 +449,68 @@ export function VoiceAssistantView({
                 : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
-            <Radio className="w-3 h-3" aria-hidden="true" />
+            {liveVoiceLocked ? (
+              <Lock className="w-3 h-3" aria-hidden="true" />
+            ) : (
+              <Radio className="w-3 h-3" aria-hidden="true" />
+            )}
             <span>{p.voiceLiveVoice}</span>
+            {liveVoiceLocked && (
+              <span
+                className={`ml-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                  voiceMode === 'live'
+                    ? 'bg-white/20 text-on-primary'
+                    : 'bg-warning-container text-on-warning-container'
+                }`}
+              >
+                Plus
+              </span>
+            )}
           </button>
         </div>
+
+        {/* Clear free quota status so citizens always see their included free voice questions */}
+        <div className="w-full flex items-center justify-center">
+          {isPaidSubscriber ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-success-container text-on-success-container text-[11px] font-semibold">
+              {isHi
+                ? 'असीमित वॉइस और लाइव कॉल सहायता · Plus सक्रिय'
+                : 'Unlimited voice & live call help · Plus active'}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-low border border-outline-variant text-on-surface-variant text-[11px] font-semibold">
+              {isHi
+                ? `मुफ़्त प्लान: इस महीने ${remainingFreeVoice} / ${freeVoiceQueryLimit} वॉइस प्रश्न शेष (रिकॉर्ड करके पूछें)`
+                : `Free plan: ${remainingFreeVoice} of ${freeVoiceQueryLimit} voice & chat questions left (Record & Ask)`}
+            </span>
+          )}
+        </div>
+
+        {voiceMode === 'live' && liveVoiceLocked && (
+          <div className="w-full bg-warning-container/60 border border-warning/60 rounded-[14px] p-3.5 text-left flex flex-col gap-2">
+            <p className="text-xs font-medium text-on-warning-container leading-relaxed">
+              {isHi
+                ? `हैंड्स-फ़्री लाइव वॉइस कॉल KaamSetu Plus की सुविधा है। आपके पास अभी भी "${p.voiceRecordAsk}" में ${remainingFreeVoice} मुफ़्त वॉइस प्रश्न शेष हैं!`
+                : `Hands-free Live Voice streaming is a KaamSetu Plus feature. You still have ${remainingFreeVoice} of ${freeVoiceQueryLimit} free voice & chat questions left in "${p.voiceRecordAsk}"!`}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setVoiceMode('record')}
+                className="px-3 py-1.5 rounded-[8px] bg-primary text-on-primary text-[11px] font-semibold hover:bg-primary-container cursor-pointer"
+              >
+                {isHi ? 'रिकॉर्ड करके पूछें (मुफ़्त)' : 'Use Record & Ask (Free)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onCheckFeatureAccess('live_voice')}
+                className="px-3 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-on-surface text-[11px] font-semibold hover:bg-surface-low cursor-pointer"
+              >
+                {isHi ? 'Plus प्लान देखें' : 'Upgrade to Plus'}
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="relative flex items-center justify-center">
           {(isListening || liveConnected) && (

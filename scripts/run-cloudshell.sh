@@ -68,7 +68,7 @@ elif command -v docker >/dev/null 2>&1; then
     )
   fi
   docker run --rm --name "$DOCKER_BACKEND" \
-    -p 8080:8080 \
+    --network=host \
     -e PORT=8080 \
     -e GEMINI_API_KEY="${GEMINI_API_KEY:-}" \
     -e GCP_PROJECT_ID="$GCP_PROJECT_ID" \

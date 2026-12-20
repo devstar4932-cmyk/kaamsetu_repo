@@ -183,15 +183,23 @@ export function DocumentConfirmationView({
           languageName: langOpt.label,
         }),
       });
-      const data = (await res.json()) as {
+      const rawBody = await res.text();
+      let data: {
         excerptTitle?: string;
         excerptLines?: string[];
         fields?: UploadedDocumentState['fields'];
         error?: string;
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawBody) as typeof data;
+      } catch {
+        throw new Error(
+          rawBody.trim().slice(0, 180) || `Could not extract fields from document (${res.status}).`
+        );
+      }
 
       if (!res.ok) {
-        throw new Error(data.error || 'Could not extract fields from document.');
+        throw new Error(data.error || `Could not extract fields from document (${res.status}).`);
       }
 
       const sizeKB = Math.max(1, Math.round(file.size / 1024));

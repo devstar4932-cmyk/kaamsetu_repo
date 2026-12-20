@@ -820,6 +820,10 @@ export default function App() {
           language={language}
           activeScheme={activeScheme}
           evaluatedChecklist={evaluatedChecklist}
+          voiceQueriesUsed={subscription.voiceQueriesUsed}
+          freeVoiceQueryLimit={monetizationConfig.freeVoiceQueryLimit}
+          isPaidSubscriber={isPaidPlan(subscription)}
+          gateLiveVoice={monetizationConfig.gateLiveVoice}
           onNavigate={navigate}
           onCheckFeatureAccess={handleCheckFeatureAccess}
           onRecordUsage={handleRecordUsage}
