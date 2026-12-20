@@ -1,4 +1,4 @@
-import { Landmark, Languages, ArrowLeft, RotateCcw, Menu, X, LogIn, LogOut } from 'lucide-react';
+import { Landmark, Languages, ArrowLeft, RotateCcw, Menu, X, LogIn, UserCircle } from 'lucide-react';
 import { useState } from 'react';
 import { INDIAN_LANGUAGES, getPageStrings, getStrings } from '../data/languages';
 import { getPricingStrings } from '../data/pricingTranslations';
@@ -47,6 +47,7 @@ export function AppHeader({
     { label: t.navVoice, view: 'voice' },
     { label: t.navReport, view: 'report' },
     { label: planLabel || pr.navPlans, view: 'pricing' },
+    { label: 'Profile', view: 'profile' },
   ];
 
   const flowSubtitle: Record<string, string> = {
@@ -159,13 +160,13 @@ export function AppHeader({
           {authUser ? (
             <button
               type="button"
-              onClick={onSignOut}
-              title={`Signed in as ${authUser.email || authUser.displayName || 'User'} — Sign out`}
+              onClick={() => onNavigate('profile')}
+              title={`Open Profile — ${authUser.email || authUser.displayName || 'User'}`}
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-on-surface text-xs font-semibold hover:bg-surface-container transition-colors whitespace-nowrap shrink-0 cursor-pointer ks-focus"
             >
-              <LogOut className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+              <UserCircle className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
               <span className="max-w-[80px] truncate">
-                {authUser.displayName?.split(' ')[0] || p.syncedLabel}
+                {authUser.displayName?.split(' ')[0] || 'Profile'}
               </span>
             </button>
           ) : (

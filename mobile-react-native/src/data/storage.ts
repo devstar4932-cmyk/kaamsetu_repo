@@ -169,11 +169,37 @@ const VAULT_FILE = 'kaamsetu_vault_v1.json';
 const ANSWERS_FILE = 'kaamsetu_answers_v1.json';
 const CONTACT_FILE = 'kaamsetu_contact_v1.json';
 const API_URL_FILE = 'kaamsetu_api_url_v1.txt';
+const WORK_HISTORY_FILE = 'kaamsetu_work_history_v1.json';
+const BILLING_HISTORY_FILE = 'kaamsetu_billing_history_v1.json';
 
 const META_CATALOG = 'catalog_meta';
 const META_SUBSCRIPTION = 'subscription';
 const META_CONTACT = 'contact';
 const META_API_URL = 'api_base_url';
+
+export interface MobileWorkHistoryEntry {
+  schemeId: string;
+  schemeName: string;
+  stateLabel: string;
+  sector: string;
+  readyCount: number;
+  totalCount: number;
+  docConfirmed: boolean;
+  docSummary?: string;
+  status: 'in_progress' | 'ready_to_submit';
+  languageCode: string;
+  updatedAtMs: number;
+}
+
+export interface MobileBillingReceipt {
+  txId: string;
+  planId: 'plus' | 'csc_partner';
+  billingCycle: 'monthly' | 'yearly';
+  amountInr: number;
+  paymentMode: 'razorpay' | 'test_upi' | 'test_card' | 'admin_grant';
+  status: 'succeeded' | 'refunded';
+  createdAtMs: number;
+}
 
 export async function loadCachedCatalogSnapshot(): Promise<MobileCachedCatalogSnapshot | null> {
   const db = await getSqliteDb();
@@ -496,4 +522,111 @@ export async function savePersistedApiBaseUrl(url: string): Promise<void> {
     }
   }
   await writeStoredString(API_URL_FILE, url);
+}
+
+export async function loadPersistedWorkHistory(): Promise<MobileWorkHistoryEntry[] | null> {
+  const db = await getSqliteDb();
+  if (db) {
+    try {
+      const rows = await db.getAllAsync<{ payload_json: string }>(
+        'SELECT payload_json FROM session_history ORDER BY updated_at DESC LIMIT 100;'
+      );
+      if (rows.length > 0) {
+        const out: MobileWorkHistoryEntry[] = [];
+        for (const row of rows) {
+          try {
+            out.push(JSON.parse(row.payload_json) as MobileWorkHistoryEntry);
+          } catch {
+            // Skip malformed row
+          }
+        }
+        return out;
+      }
+    } catch {
+      // Fall back
+    }
+  }
+  return readStoredJson<MobileWorkHistoryEntry[]>(WORK_HISTORY_FILE);
+}
+
+export async function savePersistedWorkHistory(entries: MobileWorkHistoryEntry[]): Promise<void> {
+  const capped = [...entries]
+    .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+    .slice(0, 100);
+  const db = await getSqliteDb();
+  if (db) {
+    try {
+      await runInTransaction(db, async () => {
+        await db.runAsync('DELETE FROM session_history;');
+        for (const item of capped) {
+          await db.runAsync(
+            `INSERT INTO session_history (scheme_id, status, payload_json, updated_at)
+             VALUES (?, ?, ?, ?);`,
+            item.schemeId,
+            item.status,
+            JSON.stringify(item),
+            item.updatedAtMs
+          );
+        }
+      });
+      return;
+    } catch {
+      // Fall back
+    }
+  }
+  await writeStoredJson(WORK_HISTORY_FILE, capped);
+}
+
+export async function loadPersistedBillingHistory(): Promise<MobileBillingReceipt[] | null> {
+  const db = await getSqliteDb();
+  if (db) {
+    try {
+      const rows = await db.getAllAsync<{ payload_json: string }>(
+        'SELECT payload_json FROM billing_history ORDER BY created_at DESC LIMIT 100;'
+      );
+      if (rows.length > 0) {
+        const out: MobileBillingReceipt[] = [];
+        for (const row of rows) {
+          try {
+            out.push(JSON.parse(row.payload_json) as MobileBillingReceipt);
+          } catch {
+            // Skip malformed row
+          }
+        }
+        return out;
+      }
+    } catch {
+      // Fall back
+    }
+  }
+  return readStoredJson<MobileBillingReceipt[]>(BILLING_HISTORY_FILE);
+}
+
+export async function savePersistedBillingHistory(receipts: MobileBillingReceipt[]): Promise<void> {
+  const capped = [...receipts]
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .slice(0, 100);
+  const db = await getSqliteDb();
+  if (db) {
+    try {
+      await runInTransaction(db, async () => {
+        await db.runAsync('DELETE FROM billing_history;');
+        for (const tx of capped) {
+          await db.runAsync(
+            `INSERT INTO billing_history (tx_id, plan_id, status, payload_json, created_at)
+             VALUES (?, ?, ?, ?, ?);`,
+            tx.txId,
+            tx.planId,
+            tx.status,
+            JSON.stringify(tx),
+            tx.createdAtMs
+          );
+        }
+      });
+      return;
+    } catch {
+      // Fall back
+    }
+  }
+  await writeStoredJson(BILLING_HISTORY_FILE, capped);
 }

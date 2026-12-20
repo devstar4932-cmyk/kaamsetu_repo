@@ -24,6 +24,7 @@ export interface PersistedSessionRecord {
   readyCount: number;
   totalCount: number;
   status: 'in_progress' | 'ready_to_submit';
+  updatedAtIso?: string;
 }
 
 function sanitizeAnswers(answers: Record<string, number>): Record<string, number> {
@@ -58,6 +59,7 @@ export async function loadUserSessionsFromFirestore(): Promise<Record<string, Pe
     snap.forEach((docSnap) => {
       const data = docSnap.data();
       if (typeof data.schemeId === 'string') {
+        const updatedAt = data.updatedAt?.toDate ? data.updatedAt.toDate() : null;
         result[data.schemeId] = {
           schemeId: data.schemeId,
           schemeName: typeof data.schemeName === 'string' ? data.schemeName : data.schemeId,
@@ -68,6 +70,7 @@ export async function loadUserSessionsFromFirestore(): Promise<Record<string, Pe
           readyCount: Number(data.readyCount) || 0,
           totalCount: Number(data.totalCount) || 0,
           status: data.status === 'ready_to_submit' ? 'ready_to_submit' : 'in_progress',
+          updatedAtIso: updatedAt ? updatedAt.toISOString() : undefined,
         };
       }
     });

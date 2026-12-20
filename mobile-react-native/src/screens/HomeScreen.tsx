@@ -25,7 +25,8 @@ export type MobileTabTarget =
   | 'voice'
   | 'document'
   | 'report'
-  | 'plans';
+  | 'plans'
+  | 'profile';
 
 interface HomeScreenProps {
   schemes: MobileScheme[];

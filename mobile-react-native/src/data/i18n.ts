@@ -9,6 +9,7 @@ export interface MobileStrings {
     schemes: string;
     voice: string;
     report: string;
+    profile: string;
   };
   stepHeader: {
     step1: string;
@@ -157,7 +158,7 @@ const EN: MobileStrings = {
   noticeText:
     'Independent AI assistant — not a government app. Never asks for Aadhaar, bank numbers, or OTPs.',
   plansButton: 'Plans',
-  tabs: { home: 'Home', schemes: 'Schemes', voice: 'Voice', report: 'Report' },
+  tabs: { home: 'Home', schemes: 'Schemes', voice: 'Voice', report: 'Report', profile: 'Profile' },
   stepHeader: {
     step1: 'Understand',
     step2: 'Share details',
@@ -307,7 +308,7 @@ const HI: MobileStrings = {
   noticeText:
     'स्वतंत्र AI सहायक — सरकारी ऐप नहीं है। आधार, बैंक खाता संख्या या OTP कभी नहीं मांगता।',
   plansButton: 'प्लान्स',
-  tabs: { home: 'होम', schemes: 'योजनाएँ', voice: 'आवाज़', report: 'रिपोर्ट' },
+  tabs: { home: 'होम', schemes: 'योजनाएँ', voice: 'आवाज़', report: 'रिपोर्ट', profile: 'प्रोफ़ाइल' },
   stepHeader: {
     step1: 'समझें',
     step2: 'जानकारी दें',
@@ -458,7 +459,7 @@ const MR: MobileStrings = {
   noticeText:
     'स्वतंत्र AI सहाय्यक — सरकारी अॅप नाही. आधार, बँक खाते क्रमांक किंवा OTP कधीही विचारत नाही.',
   plansButton: 'प्लॅन्स',
-  tabs: { home: 'मुख्य', schemes: 'योजना', voice: 'आवाज', report: 'अहवाल' },
+  tabs: { home: 'मुख्य', schemes: 'योजना', voice: 'आवाज', report: 'अहवाल', profile: 'प्रोफाइल' },
   home: {
     ...HI.home,
     heroTitle: 'आत्मविश्वासाने कागदपत्रे तयार करा',
@@ -489,7 +490,7 @@ const BN: MobileStrings = {
   brandSub: 'কেন্দ্র ও রাজ্য প্রকল্প',
   noticeText: 'স্বাধীন AI সহায়ক — সরকারি অ্যাপ নয়। আধার, ব্যাঙ্ক নম্বর বা OTP কখনো চায় না।',
   plansButton: 'প্ল্যান',
-  tabs: { home: 'হোম', schemes: 'প্রকল্প', voice: 'ভয়েস', report: 'রিপোর্ট' },
+  tabs: { home: 'হোম', schemes: 'প্রকল্প', voice: 'ভয়েস', report: 'রিপোর্ট', profile: 'প্রোফাইল' },
   home: {
     ...EN.home,
     heroTitle: 'আত্মবিশ্বাসের সাথে কাগজপত্র তৈরি করুন',
@@ -509,7 +510,7 @@ const TE: MobileStrings = {
   brandSub: 'కేంద్ర & రాష్ట్ర పథకాలు',
   noticeText: 'స్వతంత్ర AI సహాయకుడు — ప్రభుత్వ యాప్ కాదు. ఆధార్, బ్యాంక్ నంబర్ లేదా OTP అడగదు.',
   plansButton: 'ప్లాన్స్',
-  tabs: { home: 'హోమ్', schemes: 'పథకాలు', voice: 'వాయిస్', report: 'రిపోర్ట్' },
+  tabs: { home: 'హోమ్', schemes: 'పథకాలు', voice: 'వాయిస్', report: 'రిపోర్ట్', profile: 'ప్రొఫైల్' },
   home: {
     ...EN.home,
     heroTitle: 'నమ్మకంతో పత్రాలను సిద్ధం చేయండి',
@@ -529,7 +530,7 @@ const TA: MobileStrings = {
   brandSub: 'மத்திய & மாநில திட்டங்கள்',
   noticeText: 'சுயாதீன AI உதவியாளர் — அரசு செயலி அல்ல. ஆதார், வங்கி எண் அல்லது OTP கேட்காது.',
   plansButton: 'திட்டங்கள்',
-  tabs: { home: 'முகப்பு', schemes: 'திட்டங்கள்', voice: 'குரல்', report: 'அறிக்கை' },
+  tabs: { home: 'முகப்பு', schemes: 'திட்டங்கள்', voice: 'குரல்', report: 'அறிக்கை', profile: 'சுயவிவரம்' },
   home: {
     ...EN.home,
     heroTitle: 'நம்பிக்கையுடன் ஆவணங்களைத் தயார் செய்யுங்கள்',
@@ -549,7 +550,7 @@ const KN: MobileStrings = {
   brandSub: 'ಕೇಂದ್ರ ಮತ್ತು ರಾಜ್ಯ ಯೋಜನೆಗಳು',
   noticeText: 'ಸ್ವತಂತ್ರ AI ಸಹಾಯಕ — ಸರ್ಕಾರಿ ಆ್ಯಪ್ ಅಲ್ಲ. ಆಧಾರ್, ಬ್ಯಾಂಕ್ ಸಂಖ್ಯೆ ಅಥವಾ OTP ಕೇಳುವುದಿಲ್ಲ.',
   plansButton: 'ಪ್ಲಾನ್ಸ್',
-  tabs: { home: 'ಮುಖಪುಟ', schemes: 'ಯೋಜನೆಗಳು', voice: 'ಧ್ವನಿ', report: 'ವರದಿ' },
+  tabs: { home: 'ಮುಖಪುಟ', schemes: 'ಯೋಜನೆಗಳು', voice: 'ಧ್ವನಿ', report: 'ವರದಿ', profile: 'ಪ್ರೊಫೈಲ್' },
   home: {
     ...EN.home,
     heroTitle: 'ಆತ್ಮವಿಶ್ವಾಸದಿಂದ ದಾಖಲೆಗಳನ್ನು ಸಿದ್ಧಪಡಿಸಿ',
@@ -569,7 +570,7 @@ const GU: MobileStrings = {
   brandSub: 'કેન્દ્ર અને રાજ્ય યોજનાઓ',
   noticeText: 'સ્વતંત્ર AI સહાયક — સરકારી એપ નથી. આધાર, બેંક નંબર કે OTP ક્યારેય માંગતી નથી.',
   plansButton: 'પ્લાન્સ',
-  tabs: { home: 'હોમ', schemes: 'યોજનાઓ', voice: 'અવાજ', report: 'રિપોર્ટ' },
+  tabs: { home: 'હોમ', schemes: 'યોજનાઓ', voice: 'અવાજ', report: 'રિપોર્ટ', profile: 'પ્રોફાઇલ' },
   home: {
     ...EN.home,
     heroTitle: 'આત્મવિશ્વાસ સાથે કાગળો તૈયાર કરો',

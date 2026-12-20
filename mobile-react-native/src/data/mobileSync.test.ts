@@ -330,7 +330,15 @@ describe('mobile-react-native sync logic', () => {
     assert.equal(SQLITE_DB_NAME, 'kaamsetu_v1.db');
     assert.equal(SQLITE_MAX_VAULT_DOCS, 100);
     const ddlJoined = SQLITE_SCHEMA_STATEMENTS.join('\n');
-    for (const table of ['kv_meta', 'schemes', 'schemes_fts', 'scheme_answers', 'vault_docs']) {
+    for (const table of [
+      'kv_meta',
+      'schemes',
+      'schemes_fts',
+      'scheme_answers',
+      'vault_docs',
+      'session_history',
+      'billing_history',
+    ]) {
       assert.ok(ddlJoined.includes(table), `Missing SQLite table ${table}`);
     }
     assert.ok(ddlJoined.includes('fts5('));

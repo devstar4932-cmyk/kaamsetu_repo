@@ -54,6 +54,21 @@ export const SQLITE_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL
   );`,
   `CREATE INDEX IF NOT EXISTS idx_vault_docs_sort ON vault_docs(sort_order ASC, updated_at DESC);`,
+  `CREATE TABLE IF NOT EXISTS session_history (
+    scheme_id TEXT PRIMARY KEY NOT NULL,
+    status TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_session_history_updated ON session_history(updated_at DESC);`,
+  `CREATE TABLE IF NOT EXISTS billing_history (
+    tx_id TEXT PRIMARY KEY NOT NULL,
+    plan_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_billing_history_created ON billing_history(created_at DESC);`,
 ];
 
 /**

@@ -33,16 +33,23 @@ import {
   loadCachedCatalogSnapshot,
   loadPersistedAnswers,
   loadPersistedApiBaseUrl,
+  loadPersistedBillingHistory,
   loadPersistedContact,
   loadPersistedSubscription,
   loadPersistedVaultDocs,
+  loadPersistedWorkHistory,
   saveCachedCatalogSnapshot,
   savePersistedAnswers,
   savePersistedApiBaseUrl,
+  savePersistedBillingHistory,
   savePersistedContact,
   savePersistedSubscription,
   savePersistedVaultDocs,
+  savePersistedWorkHistory,
+  type MobileBillingReceipt,
+  type MobileWorkHistoryEntry,
 } from './src/data/storage';
+import { SQLITE_MAX_VAULT_DOCS } from './src/data/sqliteSchema';
 import {
   fetchCatalogBundle,
   getMobileApiBaseUrl,
@@ -55,6 +62,7 @@ import { VoiceScreen } from './src/screens/VoiceScreen';
 import { DocumentScreen } from './src/screens/DocumentScreen';
 import { ReportScreen } from './src/screens/ReportScreen';
 import { PlansScreen } from './src/screens/PlansScreen';
+import { ProfileScreen } from './src/screens/ProfileScreen';
 
 const DEFAULT_USER_CONTACT: MobileUserContact = {
   mobileNumber: '',
@@ -89,6 +97,8 @@ export default function App() {
   const [userContact, setUserContact] = useState<MobileUserContact>(DEFAULT_USER_CONTACT);
   const [paywallReason, setPaywallReason] = useState<string | null>(null);
   const [savedDocs, setSavedDocs] = useState<MobileSavedDoc[]>([]);
+  const [workHistory, setWorkHistory] = useState<MobileWorkHistoryEntry[]>([]);
+  const [billingHistory, setBillingHistory] = useState<MobileBillingReceipt[]>([]);
 
   const syncFromBackend = useCallback(async (forceRefresh = false) => {
     setLoadingCatalog(true);
@@ -163,6 +173,8 @@ export default function App() {
         storedAnswers,
         storedContact,
         storedCache,
+        storedHistory,
+        storedBilling,
       ] = await Promise.all([
         loadPersistedApiBaseUrl(),
         loadPersistedSubscription(),
@@ -170,6 +182,8 @@ export default function App() {
         loadPersistedAnswers(),
         loadPersistedContact(),
         loadCachedCatalogSnapshot(),
+        loadPersistedWorkHistory(),
+        loadPersistedBillingHistory(),
       ]);
 
       if (!mounted) return;
@@ -188,6 +202,12 @@ export default function App() {
       }
       if (storedContact) {
         setUserContact(storedContact);
+      }
+      if (storedHistory) {
+        setWorkHistory(storedHistory);
+      }
+      if (storedBilling) {
+        setBillingHistory(storedBilling);
       }
       if (storedCache && storedCache.schemes.length > 0) {
         setSchemes(storedCache.schemes);
@@ -231,16 +251,57 @@ export default function App() {
     setRoute(destination);
   };
 
+  const recordHistorySnapshot = useCallback(
+    (
+      scheme: MobileScheme,
+      answers: Record<string, number>,
+      doc: MobileUploadedDoc | null
+    ) => {
+      if (Object.keys(answers).length === 0 && !doc) return;
+      const evaluated = evaluateMobileChecklist(scheme, answers, doc);
+      const readyCount = evaluated.filter((item) => item.status === 'ready').length;
+      const totalCount = evaluated.length;
+      const docConfirmed = Boolean(doc?.confirmed);
+      const docSummary = docConfirmed && doc
+        ? `${doc.fileName}: ${doc.fields
+            .slice(0, 2)
+            .map((f) => `${f.label}=${f.value}`)
+            .join(', ')}`
+        : undefined;
+      const entry: MobileWorkHistoryEntry = {
+        schemeId: scheme.id,
+        schemeName: scheme.name,
+        stateLabel: scheme.stateLabel,
+        sector: scheme.sector,
+        readyCount,
+        totalCount,
+        docConfirmed,
+        docSummary,
+        status: totalCount > 0 && readyCount >= totalCount && docConfirmed ? 'ready_to_submit' : 'in_progress',
+        languageCode: activeLanguage.code,
+        updatedAtMs: Date.now(),
+      };
+      setWorkHistory((prev) => {
+        const next = [entry, ...prev.filter((item) => item.schemeId !== scheme.id)].slice(0, 100);
+        void savePersistedWorkHistory(next);
+        return next;
+      });
+    },
+    [activeLanguage.code]
+  );
+
   const handleAnswerChange = (questionId: string, optionIndex: number) => {
     setAnswersByScheme((prev) => {
+      const updatedMap = {
+        ...(prev[activeScheme.id] || {}),
+        [questionId]: optionIndex,
+      };
       const next = {
         ...prev,
-        [activeScheme.id]: {
-          ...(prev[activeScheme.id] || {}),
-          [questionId]: optionIndex,
-        },
+        [activeScheme.id]: updatedMap,
       };
       void savePersistedAnswers(next);
+      recordHistorySnapshot(activeScheme, updatedMap, activeUploadedDoc);
       return next;
     });
   };
@@ -250,6 +311,28 @@ export default function App() {
       ...prev,
       [activeScheme.id]: doc,
     }));
+    if (doc) {
+      recordHistorySnapshot(activeScheme, activeAnswers, doc);
+    }
+  };
+
+  const handleDeleteHistoryItem = (targetSchemeId: string) => {
+    setWorkHistory((prev) => {
+      const next = prev.filter((item) => item.schemeId !== targetSchemeId);
+      void savePersistedWorkHistory(next);
+      return next;
+    });
+    setAnswersByScheme((prev) => {
+      const next = { ...prev };
+      delete next[targetSchemeId];
+      void savePersistedAnswers(next);
+      return next;
+    });
+    setDocByScheme((prev) => {
+      const next = { ...prev };
+      delete next[targetSchemeId];
+      return next;
+    });
   };
 
   const handleClearSession = () => {
@@ -312,6 +395,28 @@ export default function App() {
       void savePersistedSubscription(next);
       return next;
     });
+    if (planId === 'plus' || planId === 'csc_partner') {
+      const receipt: MobileBillingReceipt = {
+        txId: paymentMeta?.txId || `mob_${Date.now()}`,
+        planId,
+        billingCycle,
+        amountInr: paymentMeta?.amountInr ?? 0,
+        paymentMode:
+          paymentMeta?.paymentMode === 'razorpay' ||
+          paymentMeta?.paymentMode === 'test_upi' ||
+          paymentMeta?.paymentMode === 'test_card' ||
+          paymentMeta?.paymentMode === 'admin_grant'
+            ? paymentMeta.paymentMode
+            : 'test_upi',
+        status: 'succeeded',
+        createdAtMs: Date.now(),
+      };
+      setBillingHistory((prev) => {
+        const next = [receipt, ...prev.filter((r) => r.txId !== receipt.txId)].slice(0, 100);
+        void savePersistedBillingHistory(next);
+        return next;
+      });
+    }
     setPaywallReason(null);
   };
 
@@ -337,7 +442,7 @@ export default function App() {
   }) => {
     const newEntry = buildMobileSavedDocRecord(doc);
     setSavedDocs((prev) => {
-      const next = [newEntry, ...prev].slice(0, 30);
+      const next = [newEntry, ...prev].slice(0, SQLITE_MAX_VAULT_DOCS);
       void savePersistedVaultDocs(next);
       return next;
     });
@@ -386,6 +491,7 @@ export default function App() {
     { key: 'schemes', label: strings.tabs.schemes, icon: 'grid-outline' },
     { key: 'voice', label: strings.tabs.voice, icon: 'mic-outline' },
     { key: 'report', label: strings.tabs.report, icon: 'document-text-outline' },
+    { key: 'profile', label: strings.tabs.profile, icon: 'person-circle-outline' },
   ];
 
   const flowSteps: Array<{ num: 1 | 2 | 3 | 4; label: string; target: MobileTabTarget }> = [
@@ -623,6 +729,28 @@ export default function App() {
             onSelectPlan={handleSelectPlan}
             onBackHome={() => setRoute('home')}
             strings={strings}
+          />
+        )}
+        {route === 'profile' && (
+          <ProfileScreen
+            language={activeLanguage}
+            subscription={subscription}
+            config={monetizationConfig}
+            userContact={userContact}
+            workHistory={workHistory}
+            billingHistory={billingHistory}
+            savedDocs={savedDocs}
+            schemeCount={schemes.length}
+            onResumeSession={(id, dest) => handleSelectScheme(id, dest)}
+            onDeleteHistoryItem={handleDeleteHistoryItem}
+            onDeleteVaultDoc={handleDeleteFromVault}
+            onSaveUserContact={handleSaveUserContact}
+            onOpenPlans={() => {
+              setPaywallReason(null);
+              setRoute('plans');
+            }}
+            onOpenDirectory={() => setRoute('schemes')}
+            onOpenScanner={() => setRoute('document')}
           />
         )}
       </View>

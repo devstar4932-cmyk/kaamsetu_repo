@@ -1,10 +1,15 @@
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   type DocumentData,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
@@ -17,6 +22,7 @@ import {
   normalizeSubscriptionForMonth,
   sanitizeDisplayLabel,
   type BillingCycle,
+  type BillingLedgerRecord,
   type MonetizationConfig,
   type PaymentMode,
   type PlanId,
@@ -364,5 +370,51 @@ export async function downgradeToFreePlan(params: {
     sessionsCount: 1,
   });
   return nextSub;
+}
+
+/**
+ * Loads up to 25 billing receipt entries owned by the authenticated user.
+ * Uses `where('ownerId', '==', uid)` to satisfy firestore.rules list access.
+ */
+export async function loadUserBillingHistory(uid: string): Promise<BillingLedgerRecord[]> {
+  if (!uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) return [];
+  const path = 'billing_ledger';
+  try {
+    const q = query(
+      collection(db, path),
+      where('ownerId', '==', uid),
+      limit(25)
+    );
+    const snap = await getDocs(q);
+    const rows: BillingLedgerRecord[] = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      if (typeof d.txId !== 'string') return;
+      const createdAt = d.createdAt?.toDate ? d.createdAt.toDate() : null;
+      const planId = d.planId === 'csc_partner' ? 'csc_partner' : 'plus';
+      const billingCycle: BillingCycle = d.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+      const paymentMode =
+        d.paymentMode === 'razorpay' ||
+        d.paymentMode === 'test_upi' ||
+        d.paymentMode === 'test_card' ||
+        d.paymentMode === 'admin_grant'
+          ? d.paymentMode
+          : 'test_upi';
+      rows.push({
+        txId: d.txId,
+        ownerId: String(d.ownerId || uid),
+        customerLabel: String(d.customerLabel || 'Citizen User'),
+        planId,
+        billingCycle,
+        amountInr: Math.max(0, Math.round(Number(d.amountInr) || 0)),
+        paymentMode,
+        status: d.status === 'refunded' ? 'refunded' : 'succeeded',
+        createdAtIso: createdAt ? createdAt.toISOString() : undefined,
+      });
+    });
+    return rows.sort((a, b) => (b.createdAtIso || '').localeCompare(a.createdAtIso || ''));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 }
 

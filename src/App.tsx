@@ -4,13 +4,14 @@
  */
 
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
-import { Home, LayoutGrid, Mic, ClipboardCheck, Loader2, Database } from 'lucide-react';
+import { Home, LayoutGrid, Mic, ClipboardCheck, UserCircle, Loader2, Database } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
 import {
   deleteUserSessionFromFirestore,
   loadUserSessionsFromFirestore,
   saveUserSessionToFirestore,
+  type PersistedSessionRecord,
 } from './utils/sessionStore';
 import { discoverAndSyncSchemeFromSearch } from './utils/schemeCatalogStore';
 import {
@@ -36,6 +37,7 @@ import {
   activateSubscriptionCheckout,
   downgradeToFreePlan,
   loadGuestSubscription,
+  loadUserBillingHistory,
   saveGuestSubscription,
   saveUserSubscription,
   subscribeToUserSubscription,
@@ -54,6 +56,7 @@ import {
   normalizeSubscriptionForMonth,
   sanitizeDisplayLabel,
   type BillingCycle,
+  type BillingLedgerRecord,
   type GatedFeature,
   type MonetizationConfig,
   type UserSubscriptionState,
@@ -68,6 +71,7 @@ import { ReadinessReportView } from './components/ReadinessReportView';
 import { VoiceAssistantView } from './components/VoiceAssistantView';
 import { PreparationWorkspaceView } from './components/PreparationWorkspaceView';
 import { PricingView } from './components/PricingView';
+import { ProfileView } from './components/ProfileView';
 import { evaluateChecklist } from './data/schemes';
 import { formatStr, getPageStrings, getStrings, isRtlLanguage } from './data/languages';
 import { getPricingStrings } from './data/pricingTranslations';
@@ -97,6 +101,10 @@ export default function App() {
   const [paywallReason, setPaywallReason] = useState<string | null>(null);
   const [savedDocs, setSavedDocs] = useState<SavedDocumentRecord[]>([]);
   const [vaultLoading, setVaultLoading] = useState(false);
+  const [savedSessionsMap, setSavedSessionsMap] = useState<Record<string, PersistedSessionRecord>>({});
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [billingHistory, setBillingHistory] = useState<BillingLedgerRecord[]>([]);
+  const [billingLoading, setBillingLoading] = useState(false);
   const [userContact, setUserContact] = useState<UserPrivateContact>(EMPTY_USER_CONTACT);
 
   const [currentView, setCurrentView] = useState<AppView>(() => {
@@ -104,6 +112,7 @@ export default function App() {
       const path = window.location.pathname.replace(/\/+$/, '');
       const params = new URLSearchParams(window.location.search);
       if (path === '/pricing' || params.get('view') === 'pricing') return 'pricing';
+      if (path === '/profile' || params.get('view') === 'profile') return 'profile';
     } catch {
       // Ignore location read errors
     }
@@ -178,11 +187,12 @@ export default function App() {
     void loadSchemesCatalog();
   }, [loadSchemesCatalog]);
 
-  // Keep browser Back/Forward synced with /pricing route
+  // Keep browser Back/Forward synced with /pricing and /profile routes
   useEffect(() => {
     const onPopState = () => {
       const path = window.location.pathname.replace(/\/+$/, '');
       if (path === '/pricing') setCurrentView('pricing');
+      else if (path === '/profile') setCurrentView('profile');
       else setCurrentView('home');
     };
     window.addEventListener('popstate', onPopState);
@@ -197,6 +207,8 @@ export default function App() {
       if (!user) {
         setSubscription(loadGuestSubscription());
         setSavedDocs([]);
+        setBillingHistory([]);
+        setSavedSessionsMap({});
         setUserContact(EMPTY_USER_CONTACT);
         return;
       }
@@ -215,6 +227,11 @@ export default function App() {
           .then((docs) => setSavedDocs(docs))
           .catch(() => setSavedDocs([]))
           .finally(() => setVaultLoading(false));
+        setBillingLoading(true);
+        void loadUserBillingHistory(user.uid)
+          .then((rows) => setBillingHistory(rows))
+          .catch(() => setBillingHistory([]))
+          .finally(() => setBillingLoading(false));
       }
     });
     return unsubscribe;
@@ -232,12 +249,15 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !authUser || !authUser.emailVerified) {
       persistedSessionIdsRef.current.clear();
+      setHistoryLoading(false);
       return;
     }
     let cancelled = false;
+    setHistoryLoading(true);
     void loadUserSessionsFromFirestore()
       .then((saved) => {
         if (cancelled) return;
+        setSavedSessionsMap(saved);
         const nextAnswers: Record<string, Record<string, number>> = {};
         for (const [schemeId, rec] of Object.entries(saved)) {
           persistedSessionIdsRef.current.add(schemeId);
@@ -251,6 +271,9 @@ export default function App() {
       })
       .catch((err) => {
         console.error('Firestore session hydrate failed, staying in session-only memory mode:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
       });
     return () => {
       cancelled = true;
@@ -297,22 +320,26 @@ export default function App() {
           .join(', ')}`
       : undefined;
 
+    const nextRecord: PersistedSessionRecord = {
+      schemeId: activeScheme.id,
+      schemeName: activeScheme.name,
+      language,
+      answers: activeAnswers,
+      docConfirmed: Boolean(activeDoc?.confirmed),
+      docSummary,
+      readyCount,
+      totalCount,
+      status:
+        totalCount > 0 && readyCount >= totalCount && Boolean(activeDoc?.confirmed)
+          ? 'ready_to_submit'
+          : 'in_progress',
+      updatedAtIso: new Date().toISOString(),
+    };
+
     saveTimerRef.current = window.setTimeout(() => {
       persistedSessionIdsRef.current.add(activeScheme.id);
-      void saveUserSessionToFirestore({
-        schemeId: activeScheme.id,
-        schemeName: activeScheme.name,
-        language,
-        answers: activeAnswers,
-        docConfirmed: Boolean(activeDoc?.confirmed),
-        docSummary,
-        readyCount,
-        totalCount,
-        status:
-          totalCount > 0 && readyCount >= totalCount && Boolean(activeDoc?.confirmed)
-            ? 'ready_to_submit'
-            : 'in_progress',
-      }).catch((err) => {
+      setSavedSessionsMap((prev) => ({ ...prev, [activeScheme.id]: nextRecord }));
+      void saveUserSessionToFirestore(nextRecord).catch((err) => {
         console.error('Firestore sync skipped (memory fallback active):', err);
       });
 
@@ -403,7 +430,8 @@ export default function App() {
       setPaywallReason(null);
     }
     try {
-      const targetPath = view === 'pricing' ? '/pricing' : '/';
+      const targetPath =
+        view === 'pricing' ? '/pricing' : view === 'profile' ? '/profile' : '/';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
@@ -482,9 +510,25 @@ export default function App() {
       subscriptionRef.current = nextSub;
       setSubscription(nextSub);
       setPaywallReason(null);
+      if (authUser?.emailVerified) {
+        setBillingHistory((prev) => [
+          {
+            txId: res.txId,
+            ownerId: authUser.uid,
+            customerLabel: sanitizeDisplayLabel(authUser.displayName, authUser.email),
+            planId: params.planId,
+            billingCycle: params.billingCycle,
+            amountInr: nextSub.amountInr,
+            paymentMode: params.paymentMode,
+            status: 'succeeded',
+            createdAtIso: new Date().toISOString(),
+          },
+          ...prev.filter((row) => row.txId !== res.txId),
+        ]);
+      }
       return { txId: res.txId };
     },
-    [monetizationConfig, language, activeScheme]
+    [monetizationConfig, language, activeScheme, authUser]
   );
 
   const handleDowngradeToFree = useCallback(async () => {
@@ -697,8 +741,34 @@ export default function App() {
     });
   }, [activeScheme, answersByScheme, docByScheme, authUser]);
 
+  const handleDeleteSingleSession = useCallback(
+    async (schemeId: string) => {
+      persistedSessionIdsRef.current.delete(schemeId);
+      setSavedSessionsMap((prev) => {
+        const next = { ...prev };
+        delete next[schemeId];
+        return next;
+      });
+      setAnswersByScheme((prev) => {
+        const next = { ...prev };
+        delete next[schemeId];
+        return next;
+      });
+      setDocByScheme((prev) => {
+        const next = { ...prev };
+        delete next[schemeId];
+        return next;
+      });
+      if (authUser?.emailVerified) {
+        await deleteUserSessionFromFirestore(schemeId).catch(() => {});
+      }
+    },
+    [authUser]
+  );
+
   const handleClearSession = useCallback(() => {
     clearAllFirestoreSessions();
+    setSavedSessionsMap({});
     setAnswersByScheme({});
     setDocByScheme({});
     setChatByScheme({});
@@ -711,14 +781,41 @@ export default function App() {
   }, [clearAllFirestoreSessions, schemes]);
 
   const handleStartNewCheck = useCallback(() => {
-    clearAllFirestoreSessions();
-    setAnswersByScheme({});
-    setDocByScheme({});
-    setChatByScheme({});
+    // Preserve saved Firestore work history; only reset active draft view so users can resume past checks in Profile.
     setHasExplicitSchemeSelection(false);
     setSessionVersion((v) => v + 1);
     setCurrentView('intake');
-  }, [clearAllFirestoreSessions]);
+  }, []);
+
+  const workHistoryList = useMemo<PersistedSessionRecord[]>(() => {
+    const merged = new Map<string, PersistedSessionRecord>();
+    for (const rec of Object.values(savedSessionsMap)) {
+      merged.set(rec.schemeId, rec);
+    }
+    for (const [id, ans] of Object.entries(answersByScheme)) {
+      if (Object.keys(ans || {}).length === 0 && !docByScheme[id]) continue;
+      if (merged.has(id)) continue;
+      const scheme = schemes.find((s) => s.id === id);
+      if (!scheme) continue;
+      const evaluated = evaluateChecklist(scheme, ans, docByScheme[id] ?? null);
+      const readyCount = evaluated.filter((item) => item.status === 'ready').length;
+      const totalCount = evaluated.length;
+      const docConfirmed = Boolean(docByScheme[id]?.confirmed);
+      merged.set(id, {
+        schemeId: id,
+        schemeName: scheme.name,
+        language,
+        answers: ans,
+        docConfirmed,
+        readyCount,
+        totalCount,
+        status: totalCount > 0 && readyCount >= totalCount && docConfirmed ? 'ready_to_submit' : 'in_progress',
+      });
+    }
+    return Array.from(merged.values()).sort((a, b) =>
+      (b.updatedAtIso || '').localeCompare(a.updatedAtIso || '')
+    );
+  }, [savedSessionsMap, answersByScheme, docByScheme, schemes, language]);
 
   if (schemesLoading || !activeScheme) {
     return (
@@ -800,6 +897,11 @@ export default function App() {
       case 'workspace':
         return {
           message: t.disclaimer,
+          badge: authUser ? p.badgeFirestoreSynced : p.badgeSessionMemory,
+        };
+      case 'profile':
+        return {
+          message: 'Your saved scheme work history, active plan, receipts, and Document Vault.',
           badge: authUser ? p.badgeFirestoreSynced : p.badgeSessionMemory,
         };
       default:
@@ -1017,6 +1119,43 @@ export default function App() {
         />
       )}
 
+      {currentView === 'profile' && (
+        <ProfileView
+          language={language}
+          schemes={schemes}
+          authUser={
+            authUser
+              ? {
+                  uid: authUser.uid,
+                  displayName: authUser.displayName,
+                  email: authUser.email,
+                  photoURL: authUser.photoURL,
+                  emailVerified: authUser.emailVerified,
+                }
+              : null
+          }
+          subscription={subscription}
+          config={monetizationConfig}
+          workHistory={workHistoryList}
+          historyLoading={historyLoading}
+          billingHistory={billingHistory}
+          billingLoading={billingLoading}
+          savedDocs={savedDocs}
+          vaultLoading={vaultLoading}
+          userContact={userContact}
+          onSignIn={() => void handleSignIn()}
+          onSignOut={() => void handleSignOut()}
+          onNavigate={navigate}
+          onResumeSession={handleSelectSchemeAndPrepare}
+          onDeleteSession={handleDeleteSingleSession}
+          onLoadVaultDoc={handleLoadDocFromVault}
+          onDeleteVaultDoc={handleDeleteVaultDoc}
+          onSaveContact={handleSaveContact}
+          onDowngradeToFree={handleDowngradeToFree}
+          onStartNewCheck={handleStartNewCheck}
+        />
+      )}
+
       <footer className="border-t border-outline-variant bg-surface-lowest mt-8 no-print">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-on-surface-variant">
           <div className="flex flex-col gap-0.5">
@@ -1063,14 +1202,21 @@ export default function App() {
             >
               {pr.footerPlans}
             </button>
+            <button
+              type="button"
+              onClick={() => navigate('profile')}
+              className="hover:text-primary font-medium cursor-pointer"
+            >
+              Profile
+            </button>
           </div>
         </div>
       </footer>
 
-      {/* Mobile-only 4-tab bottom navigation bar matching Stitch Native designs */}
+      {/* Mobile-only 5-tab bottom navigation bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-surface-lowest border-t border-outline-variant grid grid-cols-4 no-print"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-surface-lowest border-t border-outline-variant grid grid-cols-5 no-print"
       >
         {(
           [
@@ -1078,6 +1224,7 @@ export default function App() {
             { view: 'directory', label: t.navDirectory, Icon: LayoutGrid },
             { view: 'voice', label: t.navVoice, Icon: Mic },
             { view: 'report', label: t.navReport, Icon: ClipboardCheck },
+            { view: 'profile', label: 'Profile', Icon: UserCircle },
           ] as const
         ).map(({ view, label, Icon }) => {
           const isActive =
@@ -1093,7 +1240,7 @@ export default function App() {
               }`}
             >
               <Icon className="w-5 h-5" aria-hidden="true" />
-              <span className="truncate max-w-[72px]">{label}</span>
+              <span className="truncate max-w-[68px]">{label}</span>
             </button>
           );
         })}
