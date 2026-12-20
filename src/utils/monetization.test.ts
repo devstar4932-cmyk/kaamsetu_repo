@@ -33,6 +33,7 @@ test('free plan enforces monthly document scan and voice limits', () => {
   assert.equal(canUseFeature('live_voice', freeSub, DEFAULT_MONETIZATION_CONFIG).allowed, false);
   assert.equal(canUseFeature('official_verify', freeSub, DEFAULT_MONETIZATION_CONFIG).allowed, false);
   assert.equal(canUseFeature('print_export', freeSub, DEFAULT_MONETIZATION_CONFIG).allowed, false);
+  assert.equal(canUseFeature('document_vault', freeSub, DEFAULT_MONETIZATION_CONFIG).allowed, false);
 });
 
 test('admin gate toggles immediately unlock features for free users when disabled', () => {
@@ -43,12 +44,14 @@ test('admin gate toggles immediately unlock features for free users when disable
     gateLiveVoice: false,
     gateOfficialVerify: false,
     gatePrintExport: false,
+    gateDocumentVault: false,
   };
 
   assert.equal(canUseFeature('document_scan', freeSub, openConfig).allowed, true);
   assert.equal(canUseFeature('live_voice', freeSub, openConfig).allowed, true);
   assert.equal(canUseFeature('official_verify', freeSub, openConfig).allowed, true);
   assert.equal(canUseFeature('print_export', freeSub, openConfig).allowed, true);
+  assert.equal(canUseFeature('document_vault', freeSub, openConfig).allowed, true);
 });
 
 test('paid Plus and CSC Partner plans unlock all features without caps', () => {
@@ -63,6 +66,7 @@ test('paid Plus and CSC Partner plans unlock all features without caps', () => {
   assert.equal(canUseFeature('live_voice', plusSub, DEFAULT_MONETIZATION_CONFIG).allowed, true);
   assert.equal(canUseFeature('official_verify', plusSub, DEFAULT_MONETIZATION_CONFIG).allowed, true);
   assert.equal(canUseFeature('print_export', plusSub, DEFAULT_MONETIZATION_CONFIG).allowed, true);
+  assert.equal(canUseFeature('document_vault', plusSub, DEFAULT_MONETIZATION_CONFIG).allowed, true);
 });
 
 test('monthly usage resets automatically on month rollover', () => {

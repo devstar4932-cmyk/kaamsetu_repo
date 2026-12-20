@@ -1023,20 +1023,22 @@ export default function App() {
                     {catalogFeedback.sources && catalogFeedback.sources.length > 0 && (
                       <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         <span className="text-on-surface-variant">Sources:</span>
-                        {catalogFeedback.sources.map((src) => (
-                          <a
-                            key={src.url}
-                            href={src.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
-                          >
-                            <span>
-                              {src.title || src.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
-                            </span>
-                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                          </a>
-                        ))}
+                        {catalogFeedback.sources
+                          .filter((src) => /^https?:\/\//i.test(src.url))
+                          .map((src) => (
+                            <a
+                              key={src.url}
+                              href={src.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
+                            >
+                              <span>
+                                {src.title || src.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
+                              </span>
+                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                          ))}
                       </div>
                     )}
                   </div>
@@ -1083,15 +1085,19 @@ export default function App() {
                             {s.sector}
                           </td>
                           <td className="px-4 py-2.5">
-                            <a
-                              href={s.portalUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
-                            >
-                              <span>{s.portalLabel}</span>
-                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                            </a>
+                            {/^https?:\/\//i.test(s.portalUrl) ? (
+                              <a
+                                href={s.portalUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
+                              >
+                                <span>{s.portalLabel}</span>
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </a>
+                            ) : (
+                              <span className="font-mono text-on-surface-variant">{s.portalLabel}</span>
+                            )}
                           </td>
                           <td className="px-4 py-2.5 text-right text-on-surface-variant whitespace-nowrap">
                             {s.verifiedDate}
@@ -1245,6 +1251,11 @@ export default function App() {
                       key: 'gatePrintExport',
                       title: 'Gate Printable / Exportable CSC Readiness Packet',
                       desc: 'Requires paid plan to print or export the formatted CSC desk packet.',
+                    },
+                    {
+                      key: 'gateDocumentVault',
+                      title: 'Gate Private Document Vault (Save & Reuse Papers)',
+                      desc: 'Allows Plus & CSC Partner subscribers to save verified document details (Zero-PII) and reuse them across future schemes.',
                     },
                   ] as const
                 ).map((item) => (

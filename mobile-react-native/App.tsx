@@ -1,27 +1,88 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from './src/theme';
-import { MOBILE_LANGUAGES, MOBILE_SCHEMES } from './src/data/schemes';
-import { HomeScreen } from './src/screens/HomeScreen';
+import {
+  FALLBACK_OFFLINE_SCHEMES,
+  MOBILE_LANGUAGES,
+  type MobileScheme,
+} from './src/data/schemes';
+import { getMobileStrings } from './src/data/i18n';
+import {
+  canUseMobileFeature,
+  createDefaultMobileSubscription,
+  DEFAULT_MOBILE_MONETIZATION_CONFIG,
+  type MobileBillingCycle,
+  type MobileGatedFeature,
+  type MobileMonetizationConfig,
+  type MobilePlanId,
+  type MobileSubscriptionState,
+} from './src/data/monetization';
+import { fetchMonetizationConfig, fetchSchemes } from './src/api/client';
+import { HomeScreen, type MobileTabTarget } from './src/screens/HomeScreen';
 import { DirectoryScreen } from './src/screens/DirectoryScreen';
 import { VoiceScreen } from './src/screens/VoiceScreen';
-import { DocumentScreen } from './src/screens/DocumentScreen';
+import { DocumentScreen, type MobileSavedDoc } from './src/screens/DocumentScreen';
 import { ReportScreen } from './src/screens/ReportScreen';
+import { PlansScreen } from './src/screens/PlansScreen';
 
-type MobileRoute = 'home' | 'schemes' | 'voice' | 'document' | 'report';
+function redactMobilePii(text: string): string {
+  return text
+    .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, '[REDACTED-ID]')
+    .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/gi, '[REDACTED-PAN]')
+    .replace(/\b\d{11,18}\b/g, '[REDACTED-ACCT]');
+}
 
 export default function App() {
-  const [route, setRoute] = useState<MobileRoute>('home');
-  const [schemeId, setSchemeId] = useState(MOBILE_SCHEMES[0].id);
+  const [route, setRoute] = useState<MobileTabTarget>('home');
+  const [schemes, setSchemes] = useState<MobileScheme[]>(FALLBACK_OFFLINE_SCHEMES);
+  const [catalogSource, setCatalogSource] = useState<'live' | 'offline'>('offline');
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [schemeId, setSchemeId] = useState<string>(FALLBACK_OFFLINE_SCHEMES[0].id);
   const [langIndex, setLangIndex] = useState(0);
 
+  const [monetizationConfig, setMonetizationConfig] = useState<MobileMonetizationConfig>(
+    DEFAULT_MOBILE_MONETIZATION_CONFIG
+  );
+  const [subscription, setSubscription] = useState<MobileSubscriptionState>(() =>
+    createDefaultMobileSubscription()
+  );
+  const [paywallReason, setPaywallReason] = useState<string | null>(null);
+  const [savedDocs, setSavedDocs] = useState<MobileSavedDoc[]>([]);
+
+  const syncFromBackend = useCallback(async () => {
+    setLoadingCatalog(true);
+    try {
+      const [schemeRes, configRes] = await Promise.all([
+        fetchSchemes(),
+        fetchMonetizationConfig().catch(() => DEFAULT_MOBILE_MONETIZATION_CONFIG),
+      ]);
+      if (schemeRes.schemes.length > 0) {
+        setSchemes(schemeRes.schemes);
+        setCatalogSource('live');
+        setSchemeId((prev) =>
+          schemeRes.schemes.some((s) => s.id === prev) ? prev : schemeRes.schemes[0].id
+        );
+      }
+      setMonetizationConfig(configRes);
+    } catch {
+      setCatalogSource('offline');
+    } finally {
+      setLoadingCatalog(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void syncFromBackend();
+  }, [syncFromBackend]);
+
   const activeScheme = useMemo(
-    () => MOBILE_SCHEMES.find((s) => s.id === schemeId) ?? MOBILE_SCHEMES[0],
-    [schemeId]
+    () => schemes.find((s) => s.id === schemeId) ?? schemes[0] ?? FALLBACK_OFFLINE_SCHEMES[0],
+    [schemes, schemeId]
   );
   const activeLanguage = MOBILE_LANGUAGES[langIndex];
+  const strings = useMemo(() => getMobileStrings(activeLanguage.code), [activeLanguage.code]);
 
   const handleSelectScheme = (id: string, destination: 'voice' | 'document' | 'report') => {
     setSchemeId(id);
@@ -32,11 +93,85 @@ export default function App() {
     setLangIndex((prev) => (prev + 1) % MOBILE_LANGUAGES.length);
   };
 
-  const tabs: Array<{ key: MobileRoute; label: string; icon: keyof typeof Ionicons.glyphMap }> = [
-    { key: 'home', label: 'Home', icon: 'home-outline' },
-    { key: 'schemes', label: 'Schemes', icon: 'grid-outline' },
-    { key: 'voice', label: 'Voice', icon: 'mic-outline' },
-    { key: 'report', label: 'Report', icon: 'document-text-outline' },
+  const handleCheckFeatureAccess = (feature: MobileGatedFeature): boolean => {
+    const decision = canUseMobileFeature(feature, subscription, monetizationConfig);
+    if (!decision.allowed) {
+      setPaywallReason(decision.reason || 'Upgrade to KaamSetu Plus to continue.');
+      setRoute('plans');
+      return false;
+    }
+    return true;
+  };
+
+  const handleRecordUsage = (feature: MobileGatedFeature) => {
+    setSubscription((prev) => {
+      if (feature === 'document_scan') {
+        return { ...prev, docScansUsed: prev.docScansUsed + 1 };
+      }
+      if (feature === 'voice_query') {
+        return { ...prev, voiceQueriesUsed: prev.voiceQueriesUsed + 1 };
+      }
+      return { ...prev, officialChecksUsed: prev.officialChecksUsed + 1 };
+    });
+  };
+
+  const handleSelectPlan = (planId: MobilePlanId, billingCycle: MobileBillingCycle) => {
+    setSubscription((prev) => ({ ...prev, planId, billingCycle }));
+    setPaywallReason(null);
+  };
+
+  const handleSchemeDiscovered = (discovered: MobileScheme) => {
+    setSchemes((prev) => {
+      const exists = prev.some((s) => s.id === discovered.id);
+      return exists
+        ? prev.map((s) => (s.id === discovered.id ? discovered : s))
+        : [discovered, ...prev];
+    });
+  };
+
+  const handleSaveToVault = (doc: {
+    label: string;
+    schemeName: string;
+    excerptLines: string[];
+    fields: Array<{
+      id: string;
+      label: string;
+      value: string;
+      confidence: number;
+      pageRef: string;
+      needsCheck: boolean;
+      helperNote?: string;
+    }>;
+  }) => {
+    const newEntry: MobileSavedDoc = {
+      id: `vault_${Date.now()}`,
+      label: redactMobilePii(doc.label).slice(0, 80),
+      schemeName: doc.schemeName,
+      excerptLines: doc.excerptLines.slice(0, 10).map((l) => redactMobilePii(l)),
+      fields: doc.fields.slice(0, 15).map((f) => ({
+        ...f,
+        value: redactMobilePii(f.value),
+      })),
+      savedAtLabel: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+    };
+    setSavedDocs((prev) => [newEntry, ...prev].slice(0, 30));
+  };
+
+  const handleDeleteFromVault = (id: string) => {
+    setSavedDocs((prev) => prev.filter((d) => d.id !== id));
+  };
+
+  const canUseVault = canUseMobileFeature(
+    'document_vault',
+    subscription,
+    monetizationConfig
+  ).allowed;
+
+  const tabs: Array<{ key: MobileTabTarget; label: string; icon: keyof typeof Ionicons.glyphMap }> = [
+    { key: 'home', label: strings.tabs.home, icon: 'home-outline' },
+    { key: 'schemes', label: strings.tabs.schemes, icon: 'grid-outline' },
+    { key: 'voice', label: strings.tabs.voice, icon: 'mic-outline' },
+    { key: 'report', label: strings.tabs.report, icon: 'document-text-outline' },
   ];
 
   return (
@@ -51,45 +186,114 @@ export default function App() {
           </View>
           <View>
             <Text style={styles.brandTitle}>KaamSetu</Text>
-            <Text style={styles.brandSub}>Central &amp; State Schemes</Text>
+            <Text style={styles.brandSub}>{strings.brandSub}</Text>
           </View>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.langPill} onPress={cycleLanguage}>
-          <Ionicons name="language" size={15} color={COLORS.primary} />
-          <Text style={styles.langText}>{activeLanguage.native}</Text>
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={[styles.planChip, subscription.planId !== 'free' && styles.planChipPaid]}
+            onPress={() => {
+              setPaywallReason(null);
+              setRoute('plans');
+            }}
+          >
+            <Ionicons
+              name={subscription.planId !== 'free' ? 'star' : 'sparkles-outline'}
+              size={13}
+              color={subscription.planId !== 'free' ? COLORS.onPrimary : COLORS.primary}
+            />
+            <Text
+              style={[
+                styles.planChipText,
+                subscription.planId !== 'free' && styles.planChipTextPaid,
+              ]}
+            >
+              {subscription.planId === 'plus'
+                ? 'Plus'
+                : subscription.planId === 'csc_partner'
+                  ? 'CSC'
+                  : strings.plansButton}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.langPill} onPress={cycleLanguage}>
+            <Ionicons name="language" size={15} color={COLORS.primary} />
+            <Text style={styles.langText}>{activeLanguage.native}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Independent AI Assistant Notice Bar */}
       <View style={styles.noticeBar}>
-        <Text style={styles.noticeText}>
-          Independent AI assistant — not a government app. Never asks for Aadhaar, bank numbers, or OTPs.
-        </Text>
+        <Text style={styles.noticeText}>{strings.noticeText}</Text>
       </View>
 
       {/* Active Screen */}
       <View style={styles.body}>
         {route === 'home' && (
           <HomeScreen
+            schemes={schemes}
             activeScheme={activeScheme}
+            catalogSource={catalogSource}
+            loadingCatalog={loadingCatalog}
+            onRetrySync={() => void syncFromBackend()}
             onSelectScheme={handleSelectScheme}
             onNavigateTab={setRoute}
+            strings={strings}
           />
         )}
-        {route === 'schemes' && <DirectoryScreen onSelectScheme={handleSelectScheme} />}
+        {route === 'schemes' && (
+          <DirectoryScreen
+            schemes={schemes}
+            loadingCatalog={loadingCatalog}
+            onRefreshCatalog={() => void syncFromBackend()}
+            onSelectScheme={handleSelectScheme}
+            onSchemeDiscovered={handleSchemeDiscovered}
+            strings={strings}
+          />
+        )}
         {route === 'voice' && (
-          <VoiceScreen activeScheme={activeScheme} language={activeLanguage} />
+          <VoiceScreen
+            activeScheme={activeScheme}
+            language={activeLanguage}
+            onCheckFeatureAccess={handleCheckFeatureAccess}
+            onRecordUsage={handleRecordUsage}
+            strings={strings}
+          />
         )}
         {route === 'document' && (
           <DocumentScreen
             activeScheme={activeScheme}
             languageName={activeLanguage.label}
             onConfirmToReport={() => setRoute('report')}
+            onCheckFeatureAccess={handleCheckFeatureAccess}
+            onRecordUsage={handleRecordUsage}
+            canUseVault={canUseVault}
+            savedDocs={savedDocs}
+            onSaveToVault={handleSaveToVault}
+            onDeleteFromVault={handleDeleteFromVault}
+            strings={strings}
           />
         )}
         {route === 'report' && (
-          <ReportScreen activeScheme={activeScheme} language={activeLanguage} />
+          <ReportScreen
+            activeScheme={activeScheme}
+            language={activeLanguage}
+            onCheckFeatureAccess={handleCheckFeatureAccess}
+            onRecordUsage={handleRecordUsage}
+            strings={strings}
+          />
+        )}
+        {route === 'plans' && (
+          <PlansScreen
+            config={monetizationConfig}
+            subscription={subscription}
+            paywallReason={paywallReason}
+            onSelectPlan={handleSelectPlan}
+            onBackHome={() => setRoute('home')}
+            strings={strings}
+          />
         )}
       </View>
 
@@ -123,13 +327,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     backgroundColor: COLORS.surfaceLowest,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.outlineVariant,
+    gap: 8,
   },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 9, flexShrink: 1 },
   logoMark: {
     width: 34,
     height: 34,
@@ -141,6 +346,19 @@ const styles = StyleSheet.create({
   logoText: { color: COLORS.onPrimary, fontSize: 13, fontWeight: '800' },
   brandTitle: { fontSize: 16, fontWeight: '800', color: COLORS.primary },
   brandSub: { fontSize: 11, color: COLORS.onSurfaceVariant },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  planChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  planChipPaid: { backgroundColor: COLORS.primary },
+  planChipText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
+  planChipTextPaid: { color: COLORS.onPrimary },
   langPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -149,7 +367,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.outlineVariant,
     borderRadius: RADII.pill,
-    paddingHorizontal: 11,
+    paddingHorizontal: 10,
     paddingVertical: 6,
   },
   langText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },

@@ -37,6 +37,12 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function hasActivePaidSubscription(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/subscription/current)
+        && get(/databases/$(database)/documents/users/$(userId)/subscription/current).data.status == 'active'
+        && get(/databases/$(database)/documents/users/$(userId)/subscription/current).data.planId in ['plus', 'csc_partner'];
+    }
+
     // Validation Blueprint synced verbatim with firebase-blueprint.json (PreparationSession)
     function isValidSession(data, userId) {
       return data.keys().hasAll([
@@ -350,6 +356,7 @@ service cloud.firestore {
           'gateLiveVoice',
           'gateOfficialVerify',
           'gatePrintExport',
+          'gateDocumentVault',
           'updatedBy',
           'updatedAt'
         ])
@@ -375,6 +382,7 @@ service cloud.firestore {
         && data.gateLiveVoice is bool
         && data.gateOfficialVerify is bool
         && data.gatePrintExport is bool
+        && (!('gateDocumentVault' in data) || data.gateDocumentVault is bool)
         && data.updatedBy is string
         && data.updatedBy.size() >= 1
         && data.updatedBy.size() <= 128
@@ -575,12 +583,19 @@ service cloud.firestore {
 
       allow list: if existing().isPublished == true || isAdmin();
 
-      allow create: if isAdmin()
-        && isValidId(schemeId)
+      allow create: if isValidId(schemeId)
         && isValidScheme(incoming(), schemeId)
-        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().ownerId == request.auth.uid)
+          || (
+            isVerifiedUser()
+            && incoming().ownerId == request.auth.uid
+            && incoming().isPublished == true
+            && incoming().portalUrl.matches('^https://.*')
+          )
+        );
 
       allow update: if isAdmin()
         && isValidId(schemeId)
@@ -651,11 +666,17 @@ service cloud.firestore {
 
       allow list: if existing().isPublished == true || isAdmin();
 
-      allow create: if isAdmin()
-        && isValidId(schemeId)
+      allow create: if isValidId(schemeId)
         && isValidSchemeVector(incoming(), schemeId)
-        && incoming().ownerId == request.auth.uid
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().ownerId == request.auth.uid)
+          || (
+            isVerifiedUser()
+            && incoming().ownerId == request.auth.uid
+            && existsAfter(/databases/$(database)/documents/schemes/$(schemeId))
+          )
+        );
 
       allow update: if isAdmin()
         && isValidId(schemeId)
@@ -721,6 +742,7 @@ service cloud.firestore {
           'gateLiveVoice',
           'gateOfficialVerify',
           'gatePrintExport',
+          'gateDocumentVault',
           'updatedBy',
           'updatedAt'
         ]);
@@ -919,6 +941,146 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
 
       allow delete: if false;
+    }
+
+    // Validation Blueprint synced verbatim with firebase-blueprint.json (SavedDocument)
+    function isValidSavedDocument(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'docLabel',
+          'docCategory',
+          'fileName',
+          'fileSize',
+          'mimeType',
+          'schemeId',
+          'schemeName',
+          'excerptTitle',
+          'excerptLines',
+          'fields',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'docLabel',
+          'docCategory',
+          'fileName',
+          'fileSize',
+          'mimeType',
+          'schemeId',
+          'schemeName',
+          'excerptTitle',
+          'excerptLines',
+          'fields',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id.size() >= 2
+        && data.id.size() <= 64
+        && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.id == docId
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.docLabel is string
+        && data.docLabel.size() >= 2
+        && data.docLabel.size() <= 120
+        && data.docCategory is string
+        && data.docCategory.size() <= 32
+        && data.docCategory in ['land_record', 'income_cert', 'ration_card', 'domicile_caste', 'bank_dbt', 'identity_other']
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 160
+        && data.fileSize is string
+        && data.fileSize.size() >= 1
+        && data.fileSize.size() <= 40
+        && data.mimeType is string
+        && data.mimeType.size() <= 40
+        && data.mimeType in ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+        && data.schemeId is string
+        && data.schemeId.size() >= 1
+        && data.schemeId.size() <= 64
+        && data.schemeId.matches('^[a-z0-9_\\-]+$')
+        && data.schemeName is string
+        && data.schemeName.size() >= 1
+        && data.schemeName.size() <= 160
+        && data.excerptTitle is string
+        && data.excerptTitle.size() >= 1
+        && data.excerptTitle.size() <= 160
+        && data.excerptLines is list
+        && data.excerptLines.size() <= 10
+        && (data.excerptLines.size() == 0 || data.excerptLines[0] is string)
+        && data.fields is list
+        && data.fields.size() >= 1
+        && data.fields.size() <= 15
+        && data.fields[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 10. Subscriber-Only Private Document Vault (Saved Verified Documents for Future Reuse)
+    match /users/{userId}/saved_documents/{docId} {
+      allow get: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(docId)
+        && (userId == request.auth.uid || isAdmin())
+        && (resource == null || existing().ownerId == userId);
+
+      allow list: if isVerifiedUser()
+        && isValidId(userId)
+        && (userId == request.auth.uid || isAdmin())
+        && existing().ownerId == userId;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(docId)
+        && isValidSavedDocument(incoming(), userId, docId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            userId == request.auth.uid
+            && incoming().ownerId == request.auth.uid
+            && hasActivePaidSubscription(userId)
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(docId)
+        && isValidSavedDocument(incoming(), userId, docId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            userId == request.auth.uid
+            && existing().ownerId == request.auth.uid
+            && hasActivePaidSubscription(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'docLabel',
+              'docCategory',
+              'excerptTitle',
+              'excerptLines',
+              'fields',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(docId)
+        && (userId == request.auth.uid || isAdmin())
+        && existing().ownerId == userId;
     }
   }
 }

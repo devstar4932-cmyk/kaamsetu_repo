@@ -13,6 +13,7 @@ export interface MonetizationConfig {
   gateLiveVoice: boolean;
   gateOfficialVerify: boolean;
   gatePrintExport: boolean;
+  gateDocumentVault: boolean;
   updatedAtLabel?: string;
 }
 
@@ -85,6 +86,7 @@ export const DEFAULT_MONETIZATION_CONFIG: MonetizationConfig = {
   gateLiveVoice: true,
   gateOfficialVerify: true,
   gatePrintExport: true,
+  gateDocumentVault: true,
 };
 
 export function getCurrentUsageMonth(date: Date = new Date()): string {

@@ -218,6 +218,7 @@
         "gateLiveVoice": { "type": "boolean" },
         "gateOfficialVerify": { "type": "boolean" },
         "gatePrintExport": { "type": "boolean" },
+        "gateDocumentVault": { "type": "boolean" },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -328,6 +329,49 @@
         "status",
         "createdAt"
       ]
+    },
+    "SavedDocument": {
+      "title": "SavedDocument",
+      "description": "Subscriber-only reusable verified document record (structured metadata, redacted excerpt lines, and confirmed fields; zero raw files/base64 blobs) stored in the citizen's private Document Vault for future scheme applications.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docLabel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "docCategory": {
+          "type": "string",
+          "enum": ["land_record", "income_cert", "ration_card", "domicile_caste", "bank_dbt", "identity_other"]
+        },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "fileSize": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "mimeType": {
+          "type": "string",
+          "enum": ["application/pdf", "image/jpeg", "image/png", "image/webp"]
+        },
+        "schemeId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9_\\-]+$" },
+        "schemeName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "excerptTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "excerptLines": { "type": "array", "description": "Up to 10 redacted excerpt lines." },
+        "fields": { "type": "array", "description": "1 to 15 verified document field objects." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "docLabel",
+        "docCategory",
+        "fileName",
+        "fileSize",
+        "mimeType",
+        "schemeId",
+        "schemeName",
+        "excerptTitle",
+        "excerptLines",
+        "fields",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -338,6 +382,10 @@
     "/users/{userId}/subscription/{subId}": {
       "schema": { "$ref": "#/entities/UserSubscription" },
       "description": "Private per-user active subscription tier and monthly usage allowance counters (document ID: current)."
+    },
+    "/users/{userId}/saved_documents/{docId}": {
+      "schema": { "$ref": "#/entities/SavedDocument" },
+      "description": "Subscriber-only private Document Vault storing structured verified documents for reuse across future schemes."
     },
     "/user_analytics/{userId}": {
       "schema": { "$ref": "#/entities/UserAnalyticsProfile" },

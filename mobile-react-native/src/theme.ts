@@ -27,10 +27,14 @@ export const COLORS = {
   onErrorContainer: '#93000A',
 } as const;
 
-export const RADIUS = {
+export const RADII = {
   sm: 8,
   md: 12,
   lg: 16,
+  card: 18,
   xl: 20,
+  pill: 9999,
   full: 9999,
 } as const;
+
+export const RADIUS = RADII;

@@ -7,13 +7,17 @@ import in.kaamsetu.service.SchemeSyncScheduler;
 import in.kaamsetu.service.SchemeVectorService;
 import in.kaamsetu.service.SessionPersistenceService;
 import in.kaamsetu.service.VoiceSessionTokenService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -34,6 +38,10 @@ public class KaamSetuApiController {
 
   private static final Set<String> ALLOWED_MIME =
       Set.of("image/jpeg", "image/png", "image/webp", "application/pdf");
+  private static final long DISCOVER_WINDOW_MS = 10 * 60 * 1000L;
+  private static final int DISCOVER_MAX_PER_WINDOW = 8;
+  private final ConcurrentHashMap<String, Deque<Long>> discoverRateBuckets =
+      new ConcurrentHashMap<>();
 
   private final GeminiService geminiService;
   private final SchemeCatalogService schemeCatalogService;
@@ -77,6 +85,11 @@ public class KaamSetuApiController {
     return status;
   }
 
+  @GetMapping("/config/monetization")
+  public Map<String, Object> monetizationConfig() {
+    return schemeCatalogService.getMonetizationConfig();
+  }
+
   // ---- Backend-Driven & Firestore-Synced Scheme Catalog ----
 
   @GetMapping("/schemes")
@@ -103,19 +116,50 @@ public class KaamSetuApiController {
   @SuppressWarnings("unchecked")
   @PostMapping("/schemes/discover")
   public Map<String, Object> discoverScheme(
+      HttpServletRequest request,
       @RequestHeader(value = "X-KaamSetu-Uid", required = false) String userId,
       @RequestBody DiscoverSchemeRequest body) {
     if (body == null || body.query() == null || body.query().trim().length() < 3) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "Enter a Central or State scheme name to discover and sync.");
     }
-    Map<String, Object> discovered = geminiService.discoverScheme(body.query(), body.stateName());
+    enforceDiscoverRateLimit(request);
+    String safeQuery = body.query().trim();
+    if (safeQuery.length() > 120) {
+      safeQuery = safeQuery.substring(0, 120);
+    }
+    String safeState = body.stateName() == null ? "" : body.stateName().trim();
+    if (safeState.length() > 60) {
+      safeState = safeState.substring(0, 60);
+    }
+    Map<String, Object> discovered = geminiService.discoverScheme(safeQuery, safeState);
     Map<String, Object> scheme = (Map<String, Object>) discovered.get("scheme");
     if (scheme != null) {
       schemeCatalogService.upsertScheme(scheme, userId);
       schemeVectorService.upsertScheme(scheme);
     }
     return discovered;
+  }
+
+  private void enforceDiscoverRateLimit(HttpServletRequest request) {
+    String forwarded = request.getHeader("X-Forwarded-For");
+    String clientIp =
+        (forwarded != null && !forwarded.isBlank())
+            ? forwarded.split(",")[0].trim()
+            : (request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown");
+    long now = System.currentTimeMillis();
+    Deque<Long> timestamps = discoverRateBuckets.computeIfAbsent(clientIp, k -> new ArrayDeque<>());
+    synchronized (timestamps) {
+      while (!timestamps.isEmpty() && now - timestamps.peekFirst() >= DISCOVER_WINDOW_MS) {
+        timestamps.pollFirst();
+      }
+      if (timestamps.size() >= DISCOVER_MAX_PER_WINDOW) {
+        throw new ResponseStatusException(
+            HttpStatus.TOO_MANY_REQUESTS,
+            "Too many live AI scheme searches right now. Please wait a few minutes and try again.");
+      }
+      timestamps.addLast(now);
+    }
   }
 
   @GetMapping("/vectors/stats")
@@ -164,10 +208,11 @@ public class KaamSetuApiController {
         ? body.trigger().trim()
         : "api-job-trigger";
     String trimmedProvided = providedSecret == null ? "" : providedSecret.trim();
-    if (!syncJobSecret.isEmpty() && ("cron".equals(trigger) || !trimmedProvided.isEmpty())) {
-      boolean match = MessageDigest.isEqual(
-          syncJobSecret.getBytes(StandardCharsets.UTF_8),
-          trimmedProvided.getBytes(StandardCharsets.UTF_8));
+    if (!syncJobSecret.isEmpty()) {
+      boolean match = !trimmedProvided.isEmpty()
+          && MessageDigest.isEqual(
+              syncJobSecret.getBytes(StandardCharsets.UTF_8),
+              trimmedProvided.getBytes(StandardCharsets.UTF_8));
       if (!match) {
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid X-Sync-Secret header.");
       }

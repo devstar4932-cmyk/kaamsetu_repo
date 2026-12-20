@@ -1,27 +1,76 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from '../theme';
-import { MOBILE_SCHEMES, type MobileScheme } from '../data/schemes';
+import type { MobileScheme } from '../data/schemes';
+import type { MobileStrings } from '../data/i18n';
+
+export type MobileTabTarget = 'home' | 'schemes' | 'voice' | 'report' | 'document' | 'plans';
 
 interface HomeScreenProps {
+  schemes: MobileScheme[];
   activeScheme: MobileScheme;
+  catalogSource: 'live' | 'offline';
+  loadingCatalog: boolean;
+  onRetrySync: () => void;
   onSelectScheme: (schemeId: string, destination: 'voice' | 'document' | 'report') => void;
-  onNavigateTab: (tab: 'home' | 'schemes' | 'voice' | 'report' | 'document') => void;
+  onNavigateTab: (tab: MobileTabTarget) => void;
+  strings: MobileStrings;
 }
 
-export function HomeScreen({ activeScheme, onSelectScheme, onNavigateTab }: HomeScreenProps) {
+export function HomeScreen({
+  schemes,
+  activeScheme,
+  catalogSource,
+  loadingCatalog,
+  onRetrySync,
+  onSelectScheme,
+  onNavigateTab,
+  strings,
+}: HomeScreenProps) {
   const readyCount = activeScheme.checklist.filter((c) => c.status === 'ready').length;
   const totalCount = activeScheme.checklist.length;
+  const featured = schemes.slice(0, 6);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Prepare with confidence card (reproduces Home_Hub__Native_.html) */}
+      {/* Live DB Sync Strip */}
+      <View style={styles.syncRow}>
+        <View style={styles.syncBadge}>
+          <Ionicons
+            name={catalogSource === 'live' ? 'cloud-done-outline' : 'cloud-offline-outline'}
+            size={14}
+            color={catalogSource === 'live' ? COLORS.onSuccessContainer : COLORS.onWarningContainer}
+          />
+          <Text
+            style={[
+              styles.syncText,
+              {
+                color:
+                  catalogSource === 'live'
+                    ? COLORS.onSuccessContainer
+                    : COLORS.onWarningContainer,
+              },
+            ]}
+          >
+            {catalogSource === 'live'
+              ? `${strings.home.liveCatalogBadge} · ${schemes.length}`
+              : strings.home.offlineBadge}
+          </Text>
+        </View>
+        {loadingCatalog ? (
+          <ActivityIndicator size="small" color={COLORS.primary} />
+        ) : catalogSource === 'offline' ? (
+          <TouchableOpacity onPress={onRetrySync}>
+            <Text style={styles.linkText}>{strings.home.retrySync}</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      {/* Prepare with confidence card */}
       <View style={styles.heroCard}>
-        <Text style={styles.heroTitle}>Prepare with confidence</Text>
-        <Text style={styles.heroSub}>
-          Speak in your language, upload a paper photo, or browse Central &amp; State schemes before visiting a CSC or portal.
-        </Text>
+        <Text style={styles.heroTitle}>{strings.home.heroTitle}</Text>
+        <Text style={styles.heroSub}>{strings.home.heroSub}</Text>
 
         <TouchableOpacity
           style={styles.primaryCta}
@@ -32,8 +81,8 @@ export function HomeScreen({ activeScheme, onSelectScheme, onNavigateTab }: Home
             <Ionicons name="mic" size={20} color={COLORS.onPrimary} />
           </View>
           <View style={styles.ctaTextCol}>
-            <Text style={styles.primaryCtaTitle}>Ask by voice (Speak)</Text>
-            <Text style={styles.primaryCtaSub}>22+ Indian languages · Listen to answer</Text>
+            <Text style={styles.primaryCtaTitle}>{strings.home.askVoiceTitle}</Text>
+            <Text style={styles.primaryCtaSub}>{strings.home.askVoiceSub}</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.onPrimary} />
         </TouchableOpacity>
@@ -47,8 +96,8 @@ export function HomeScreen({ activeScheme, onSelectScheme, onNavigateTab }: Home
             <Ionicons name="camera-outline" size={20} color={COLORS.primary} />
           </View>
           <View style={styles.ctaTextCol}>
-            <Text style={styles.secondaryCtaTitle}>Scan or upload paper photo</Text>
-            <Text style={styles.secondaryCtaSub}>Check if 7/12, income, or ration card is ready</Text>
+            <Text style={styles.secondaryCtaTitle}>{strings.home.scanDocTitle}</Text>
+            <Text style={styles.secondaryCtaSub}>{strings.home.scanDocSub}</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.onSurfaceVariant} />
         </TouchableOpacity>
@@ -62,8 +111,10 @@ export function HomeScreen({ activeScheme, onSelectScheme, onNavigateTab }: Home
             <Ionicons name="list-outline" size={20} color={COLORS.primary} />
           </View>
           <View style={styles.ctaTextCol}>
-            <Text style={styles.secondaryCtaTitle}>Browse Central &amp; State schemes</Text>
-            <Text style={styles.secondaryCtaSub}>All-India official portal links &amp; checklists</Text>
+            <Text style={styles.secondaryCtaTitle}>{strings.home.browseTitle}</Text>
+            <Text style={styles.secondaryCtaSub}>
+              {strings.home.browseSub} ({schemes.length})
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={COLORS.onSurfaceVariant} />
         </TouchableOpacity>
@@ -72,10 +123,10 @@ export function HomeScreen({ activeScheme, onSelectScheme, onNavigateTab }: Home
       {/* Current Session Resume Card */}
       <View style={styles.sessionCard}>
         <View style={styles.rowBetween}>
-          <Text style={styles.eyebrow}>CURRENT SESSION</Text>
+          <Text style={styles.eyebrow}>{strings.home.currentSession}</Text>
           <View style={styles.readyPill}>
             <Text style={styles.readyPillText}>
-              {readyCount} / {totalCount} Ready
+              {readyCount} / {totalCount} {strings.home.readyLabel}
             </Text>
           </View>
         </View>
@@ -88,26 +139,28 @@ export function HomeScreen({ activeScheme, onSelectScheme, onNavigateTab }: Home
             style={styles.resumeBtn}
             onPress={() => onNavigateTab('report')}
           >
-            <Text style={styles.resumeBtnText}>Resume report</Text>
+            <Text style={styles.resumeBtnText}>{strings.home.resumeReport}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.outlineBtn}
             onPress={() => onNavigateTab('document')}
           >
-            <Text style={styles.outlineBtnText}>Scan paper</Text>
+            <Text style={styles.outlineBtnText}>{strings.home.scanPaper}</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Popular Schemes */}
+      {/* Featured Schemes from Live DB */}
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Popular schemes</Text>
+        <Text style={styles.sectionTitle}>{strings.home.popularSchemes}</Text>
         <TouchableOpacity onPress={() => onNavigateTab('schemes')}>
-          <Text style={styles.linkText}>View all</Text>
+          <Text style={styles.linkText}>
+            {strings.home.viewAll} ({schemes.length})
+          </Text>
         </TouchableOpacity>
       </View>
 
-      {MOBILE_SCHEMES.map((scheme) => (
+      {featured.map((scheme) => (
         <TouchableOpacity
           key={scheme.id}
           style={styles.schemeRow}
@@ -138,6 +191,23 @@ export function HomeScreen({ activeScheme, onSelectScheme, onNavigateTab }: Home
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.surface },
   content: { padding: 16, gap: 14, paddingBottom: 28 },
+  syncRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  syncBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surfaceLow,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  syncText: { fontSize: 11, fontWeight: '700' },
   heroCard: {
     backgroundColor: COLORS.surfaceLowest,
     borderRadius: RADII.card,

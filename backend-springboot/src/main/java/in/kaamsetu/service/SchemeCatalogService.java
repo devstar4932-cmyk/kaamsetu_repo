@@ -202,11 +202,11 @@ public class SchemeCatalogService {
   }
 
   public Map<String, Object> upsertScheme(Map<String, Object> scheme, String ownerId) {
-    String id = asString(scheme.get("id"));
+    Map<String, Object> clean = normalizeSchemeForFirestore(scheme);
+    String id = asString(clean.get("id"));
     if (id.isEmpty()) {
       throw new IllegalArgumentException("Scheme id is required.");
     }
-    Map<String, Object> clean = new LinkedHashMap<>(scheme);
     catalogCache.put(id, clean);
     if (!seedOrder.contains(id)) {
       seedOrder.add(0, id);
@@ -225,6 +225,108 @@ public class SchemeCatalogService {
       }
     }
     return clean;
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> normalizeSchemeForFirestore(Map<String, Object> raw) {
+    if (raw == null) {
+      throw new IllegalArgumentException("Scheme payload cannot be null.");
+    }
+    String rawId = asString(raw.get("id"))
+        .toLowerCase(Locale.ROOT)
+        .replaceAll("[^a-z0-9_-]+", "_")
+        .replaceAll("^_+|_+$", "");
+    if (rawId.length() > 64) rawId = rawId.substring(0, 64);
+
+    String name = clampStr(asString(raw.get("name")), 140, rawId);
+    String shortName = clampStr(asString(raw.get("shortName")), 60, name);
+    String level = "state".equalsIgnoreCase(asString(raw.get("level")).trim()) ? "state" : "central";
+    String stateCode = clampStr(
+        asString(raw.get("stateCode")).toLowerCase(Locale.ROOT),
+        12,
+        "central".equals(level) ? "all" : "in");
+    String stateLabel = clampStr(
+        asString(raw.get("stateLabel")),
+        60,
+        "central".equals(level) ? "Central (All India)" : "State Scheme");
+
+    String rawSector = asString(raw.get("sector")).trim();
+    String sector = switch (rawSector) {
+      case "Agriculture", "Health", "Welfare", "Housing", "Education", "Employment" -> rawSector;
+      default -> "Welfare";
+    };
+
+    String summary = clampStr(asString(raw.get("summary")), 500, "Official government welfare scheme.");
+    String rawPortal = asString(raw.get("portalUrl")).trim();
+    String portalUrl = (rawPortal.startsWith("https://") || rawPortal.startsWith("http://"))
+        ? clampStr(rawPortal, 240, "https://www.myscheme.gov.in/")
+        : "https://www.myscheme.gov.in/";
+    String portalLabel = clampStr(
+        asString(raw.get("portalLabel")),
+        120,
+        portalUrl.replaceFirst("^https?://(www\\.)?", "").split("/")[0]);
+    String verifiedDate = clampStr(asString(raw.get("verifiedDate")), 40, "Verified via Gemini");
+    String rulesStatus = "needs_confirmation".equals(asString(raw.get("rulesStatus")))
+        ? "needs_confirmation"
+        : "verified";
+    String benefitLine = clampStr(asString(raw.get("benefitLine")), 200, "Check official portal for benefit details.");
+    String documentHint = clampStr(asString(raw.get("documentHint")), 240, "Identity, address, and income proof.");
+
+    List<Object> questions = raw.get("questions") instanceof List<?> q && !q.isEmpty()
+        ? new ArrayList<>(q.subList(0, Math.min(12, q.size())))
+        : List.of(Map.of(
+            "id", "basic_eligibility",
+            "question", "Do you meet the basic residency and income criteria for " + shortName + "?",
+            "options", List.of("Yes", "Not sure", "No")));
+
+    List<Object> checklist = raw.get("checklist") instanceof List<?> c && !c.isEmpty()
+        ? new ArrayList<>(c.subList(0, Math.min(16, c.size())))
+        : List.of(Map.of(
+            "id", "primary_doc",
+            "title", "Primary supporting document",
+            "why", "Required for portal verification",
+            "portalStep", "Upload on " + portalLabel));
+
+    Map<String, Object> sampleDoc = raw.get("sampleDoc") instanceof Map<?, ?> s && !s.isEmpty()
+        ? new LinkedHashMap<>((Map<String, Object>) s)
+        : Map.of(
+            "fileName", rawId + "_sample.pdf",
+            "fileSize", "240 KB",
+            "pages", "1 page",
+            "excerptTitle", shortName + " — Sample Supporting Document",
+            "excerptLines", List.of("Official portal: " + portalLabel, "Status: Sample preview"),
+            "fields", List.of(Map.of(
+                "id", "jurisdiction",
+                "label", "Jurisdiction",
+                "value", stateLabel,
+                "confidence", 0.95,
+                "pageRef", "Page 1")));
+
+    Map<String, Object> normalized = new LinkedHashMap<>();
+    normalized.put("id", rawId);
+    normalized.put("name", name);
+    normalized.put("shortName", shortName);
+    normalized.put("level", level);
+    normalized.put("stateCode", stateCode);
+    normalized.put("stateLabel", stateLabel);
+    normalized.put("sector", sector);
+    normalized.put("summary", summary);
+    normalized.put("portalUrl", portalUrl);
+    normalized.put("portalLabel", portalLabel);
+    normalized.put("verifiedDate", verifiedDate);
+    normalized.put("rulesStatus", rulesStatus);
+    normalized.put("benefitLine", benefitLine);
+    normalized.put("documentHint", documentHint);
+    normalized.put("questions", questions);
+    normalized.put("checklist", checklist);
+    normalized.put("sampleDoc", sampleDoc);
+    return normalized;
+  }
+
+  private static String clampStr(String raw, int maxLen, String fallback) {
+    if (raw == null || raw.isBlank()) return fallback;
+    String trimmed = raw.trim();
+    return trimmed.length() > maxLen ? trimmed.substring(0, maxLen) : trimmed;
   }
 
   public List<Map<String, Object>> listSchemes(
@@ -292,6 +394,63 @@ public class SchemeCatalogService {
 
   public int count() {
     return catalogCache.size();
+  }
+
+  public Map<String, Object> getMonetizationConfig() {
+    Map<String, Object> config = new LinkedHashMap<>();
+    config.put("plusPriceInr", 49);
+    config.put("plusYearlyInr", 399);
+    config.put("cscPriceInr", 299);
+    config.put("cscYearlyInr", 2499);
+    config.put("freeDocScanLimit", 1);
+    config.put("freeVoiceQueryLimit", 5);
+    config.put("gateDocumentScan", true);
+    config.put("gateLiveVoice", true);
+    config.put("gateOfficialVerify", true);
+    config.put("gatePrintExport", true);
+    config.put("gateDocumentVault", true);
+    config.put("source", "default");
+
+    if (firestore != null) {
+      try {
+        var snap = firestore.collection("app_config").document("monetization").get().get();
+        if (snap.exists()) {
+          Map<String, Object> data = snap.getData();
+          if (data != null) {
+            config.put("plusPriceInr", clampInt(data.get("plusPriceInr"), 49, 0, 50000));
+            config.put("plusYearlyInr", clampInt(data.get("plusYearlyInr"), 399, 0, 500000));
+            config.put("cscPriceInr", clampInt(data.get("cscPriceInr"), 299, 0, 50000));
+            config.put("cscYearlyInr", clampInt(data.get("cscYearlyInr"), 2499, 0, 500000));
+            config.put("freeDocScanLimit", clampInt(data.get("freeDocScanLimit"), 1, 0, 500));
+            config.put("freeVoiceQueryLimit", clampInt(data.get("freeVoiceQueryLimit"), 5, 0, 500));
+            config.put("gateDocumentScan", asBool(data.get("gateDocumentScan"), true));
+            config.put("gateLiveVoice", asBool(data.get("gateLiveVoice"), true));
+            config.put("gateOfficialVerify", asBool(data.get("gateOfficialVerify"), true));
+            config.put("gatePrintExport", asBool(data.get("gatePrintExport"), true));
+            config.put("gateDocumentVault", asBool(data.get("gateDocumentVault"), true));
+            config.put("source", "firestore-db");
+          }
+        }
+      } catch (Exception ex) {
+        log.warn("Could not read app_config/monetization from Firestore ({})", ex.getMessage());
+      }
+    }
+    return config;
+  }
+
+  private static int clampInt(Object value, int fallback, int min, int max) {
+    if (value instanceof Number n) {
+      int v = n.intValue();
+      return Math.max(min, Math.min(max, v));
+    }
+    return fallback;
+  }
+
+  private static boolean asBool(Object value, boolean fallback) {
+    if (value instanceof Boolean b) {
+      return b;
+    }
+    return fallback;
   }
 
   private static String asString(Object value) {

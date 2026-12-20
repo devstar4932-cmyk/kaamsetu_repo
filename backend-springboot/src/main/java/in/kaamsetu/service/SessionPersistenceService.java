@@ -2,6 +2,7 @@ package in.kaamsetu.service;
 
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
+import com.google.cloud.firestore.FieldValue;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.FirestoreOptions;
 import in.kaamsetu.util.PrivacyGuard;
@@ -17,7 +18,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * Persists zero-PII preparation sessions in Google Cloud Firestore when configured,
+ * Persists zero-PII preparation sessions in Google Cloud Firestore when configured
+ * (strictly aligned with the `PreparationSession` schema in firebase-blueprint.json & firestore.rules),
  * and falls back seamlessly to session-only in-memory storage when unauthenticated
  * or when Firestore credentials are not attached.
  */
@@ -60,7 +62,7 @@ public class SessionPersistenceService {
   public Map<String, Object> saveSession(
       String ownerId, String schemeId, Map<String, Object> rawSession) {
     String key = ownerId + "::" + schemeId;
-    Map<String, Object> sanitized = sanitizeSession(ownerId, schemeId, rawSession);
+    Map<String, Object> apiView = sanitizeSession(ownerId, schemeId, rawSession, false);
 
     if (firestore != null && ownerId != null && !ownerId.startsWith("anon-")) {
       try {
@@ -69,15 +71,20 @@ public class SessionPersistenceService {
             .document(ownerId)
             .collection("sessions")
             .document(schemeId);
-        ref.set(sanitized).get();
-        return Map.of("saved", true, "storage", "firestore", "session", sanitized);
+        Map<String, Object> firestorePayload = sanitizeSession(ownerId, schemeId, rawSession, true);
+        DocumentSnapshot existing = ref.get().get();
+        if (existing.exists() && existing.contains("createdAt")) {
+          firestorePayload.put("createdAt", existing.get("createdAt"));
+        }
+        ref.set(firestorePayload).get();
+        return Map.of("saved", true, "storage", "firestore", "session", apiView);
       } catch (Exception ex) {
         log.warn("Firestore write failed ({}); falling back to session-only memory.", ex.getMessage());
       }
     }
 
-    memoryStore.put(key, sanitized);
-    return Map.of("saved", true, "storage", "session-memory", "session", sanitized);
+    memoryStore.put(key, apiView);
+    return Map.of("saved", true, "storage", "session-memory", "session", apiView);
   }
 
   public Optional<Map<String, Object>> loadSession(String ownerId, String schemeId) {
@@ -116,32 +123,102 @@ public class SessionPersistenceService {
     }
   }
 
+  /**
+   * Produces a payload matching `PreparationSession` in firebase-blueprint.json & firestore.rules:
+   * ownerId, schemeId, schemeName, language, answers (map<string, int>), docConfirmed,
+   * docSummary (optional), readyCount, totalCount, status, createdAt, updatedAt.
+   */
   private Map<String, Object> sanitizeSession(
-      String ownerId, String schemeId, Map<String, Object> input) {
+      String ownerId, String schemeId, Map<String, Object> input, boolean forFirestore) {
+    Map<String, Object> safeInput = input == null ? Map.of() : input;
     Map<String, Object> clean = new LinkedHashMap<>();
+
+    String safeSchemeId = clampStr(schemeId, 64, "pm_kisan");
+    String schemeName = clampStr(
+        String.valueOf(safeInput.getOrDefault("schemeName", safeSchemeId)),
+        120,
+        safeSchemeId);
+
+    Object rawLang = safeInput.containsKey("language")
+        ? safeInput.get("language")
+        : safeInput.getOrDefault("languageCode", "en");
+    String language = clampStr(String.valueOf(rawLang == null ? "en" : rawLang), 12, "en");
+
+    int readyCount = clampInt(safeInput.get("readyCount"), 0, 0, 100);
+    int totalCount = clampInt(safeInput.get("totalCount"), 0, 0, 100);
+    boolean docConfirmed = asBool(safeInput.get("docConfirmed"), false);
+
+    String rawStatus = String.valueOf(safeInput.getOrDefault("status", "in_progress"));
+    String status = "ready_to_submit".equals(rawStatus) ? "ready_to_submit" : "in_progress";
+
     clean.put("ownerId", ownerId);
-    clean.put("schemeId", schemeId);
-    clean.put("languageCode", String.valueOf(input.getOrDefault("languageCode", "en")));
-    clean.put("intakeStep", input.getOrDefault("intakeStep", 0));
-    clean.put("answers", redactMapValues(input.get("answers")));
-    clean.put("documentStatus", input.getOrDefault("documentStatus", Map.of()));
-    clean.put("confirmedFields", input.getOrDefault("confirmedFields", Map.of()));
-    clean.put("updatedAt", Instant.now().toString());
+    clean.put("schemeId", safeSchemeId);
+    clean.put("schemeName", PrivacyGuard.redactPii(schemeName));
+    clean.put("language", language);
+    clean.put("answers", sanitizeAnswers(safeInput.get("answers")));
+    clean.put("docConfirmed", docConfirmed);
+
+    Object rawSummary = safeInput.get("docSummary");
+    if (rawSummary instanceof String s && !s.isBlank()) {
+      clean.put("docSummary", clampStr(PrivacyGuard.redactPii(s), 400, ""));
+    }
+
+    clean.put("readyCount", readyCount);
+    clean.put("totalCount", totalCount);
+    clean.put("status", status);
+
+    if (forFirestore) {
+      clean.put("createdAt", FieldValue.serverTimestamp());
+      clean.put("updatedAt", FieldValue.serverTimestamp());
+    } else {
+      String now = Instant.now().toString();
+      clean.put("createdAt", now);
+      clean.put("updatedAt", now);
+    }
     return clean;
   }
 
-  @SuppressWarnings("unchecked")
-  private Map<String, String> redactMapValues(Object raw) {
-    Map<String, String> result = new LinkedHashMap<>();
+  private Map<String, Integer> sanitizeAnswers(Object raw) {
+    Map<String, Integer> result = new LinkedHashMap<>();
     if (raw instanceof Map<?, ?> map) {
+      int count = 0;
       for (Map.Entry<?, ?> entry : map.entrySet()) {
-        if (entry.getKey() != null && entry.getValue() != null) {
-          result.put(
-              String.valueOf(entry.getKey()),
-              PrivacyGuard.redactPii(String.valueOf(entry.getValue())));
+        if (count >= 40) break;
+        if (entry.getKey() == null || entry.getValue() == null) continue;
+        String k = clampStr(String.valueOf(entry.getKey()), 64, "");
+        if (k.isEmpty()) continue;
+        int val = clampInt(entry.getValue(), -1, 0, 20);
+        if (val >= 0) {
+          result.put(k, val);
+          count++;
         }
       }
     }
     return result;
+  }
+
+  private static int clampInt(Object value, int fallback, int min, int max) {
+    if (value instanceof Number n) {
+      return Math.max(min, Math.min(max, n.intValue()));
+    }
+    if (value instanceof String s) {
+      try {
+        return Math.max(min, Math.min(max, Integer.parseInt(s.trim())));
+      } catch (NumberFormatException ignored) {
+        return fallback;
+      }
+    }
+    return fallback;
+  }
+
+  private static boolean asBool(Object value, boolean fallback) {
+    if (value instanceof Boolean b) return b;
+    return fallback;
+  }
+
+  private static String clampStr(String raw, int maxLen, String fallback) {
+    if (raw == null || raw.isBlank()) return fallback;
+    String trimmed = raw.trim();
+    return trimmed.length() > maxLen ? trimmed.substring(0, maxLen) : trimmed;
   }
 }

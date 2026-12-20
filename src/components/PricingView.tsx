@@ -11,16 +11,17 @@ import {
   X,
 } from 'lucide-react';
 import type { AppView } from '../types';
+import { formatStr, getPricingStrings } from '../data/pricingTranslations';
 import {
   getPlanPriceInr,
   isPaidPlan,
   type BillingCycle,
   type MonetizationConfig,
-  type PlanId,
   type UserSubscriptionState,
 } from '../utils/monetization';
 
 interface PricingViewProps {
+  language: string;
   config: MonetizationConfig;
   subscription: UserSubscriptionState;
   isSignedIn: boolean;
@@ -36,6 +37,7 @@ interface PricingViewProps {
 }
 
 export function PricingView({
+  language,
   config,
   subscription,
   isSignedIn,
@@ -45,6 +47,7 @@ export function PricingView({
   onDowngradeToFree,
   onNavigate,
 }: PricingViewProps) {
+  const s = getPricingStrings(language);
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
   const [checkoutPlan, setCheckoutPlan] = useState<'plus' | 'csc_partner' | null>(null);
   const [paymentMode, setPaymentMode] = useState<'test_upi' | 'test_card'>('test_upi');
@@ -57,7 +60,7 @@ export function PricingView({
   const paidActive = isPaidPlan(subscription);
   const plusPrice = getPlanPriceInr('plus', cycle, config);
   const cscPrice = getPlanPriceInr('csc_partner', cycle, config);
-  const cycleLabel = cycle === 'yearly' ? '/ year' : '/ month';
+  const cycleLabel = cycle === 'yearly' ? s.perYear : s.perMonth;
 
   const openCheckout = (plan: 'plus' | 'csc_partner') => {
     setErrorMsg(null);
@@ -73,7 +76,7 @@ export function PricingView({
       return;
     }
     if (paymentMode === 'test_upi' && upiId.trim().length > 0 && !upiId.includes('@')) {
-      setErrorMsg('Enter a valid UPI ID (for example, name@upi) or leave blank for test checkout.');
+      setErrorMsg(s.invalidUpiMsg);
       return;
     }
 
@@ -88,7 +91,10 @@ export function PricingView({
       setCheckoutPlan(null);
       setUpiId('');
       setReceiptMsg(
-        `${checkoutPlan === 'plus' ? 'KaamSetu Plus' : 'CSC / Jan Seva Partner'} is now active (Ref: ${res.txId}). All premium features are unlocked.`
+        formatStr(s.activatedReceiptTpl, {
+          plan: checkoutPlan === 'plus' ? s.plusTitle : s.cscTitle,
+          txId: res.txId,
+        })
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to activate subscription.');
@@ -103,7 +109,7 @@ export function PricingView({
     setErrorMsg(null);
     try {
       await onDowngradeToFree();
-      setReceiptMsg('Switched back to the Free Citizen plan.');
+      setReceiptMsg(s.switchedToFreeMsg);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to switch plan.');
     } finally {
@@ -122,13 +128,13 @@ export function PricingView({
             className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline w-fit cursor-pointer mb-1"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to home</span>
+            <span>{s.backToHome}</span>
           </button>
           <h1 className="font-headline text-[26px] sm:text-[30px] leading-[1.2] font-semibold text-on-surface text-balance">
-            Simple plans for citizens and Jan Seva centers
+            {s.pageTitle}
           </h1>
           <p className="text-[15px] text-on-surface-variant leading-relaxed">
-            Browsing Central and State schemes is always free. Upgrade for unlimited AI document checks, hands-free 23-language voice help, live .gov.in rule verification, and printable CSC packets.
+            {s.pageSubtitle}
           </p>
         </div>
 
@@ -147,7 +153,7 @@ export function PricingView({
                 : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
-            Monthly
+            {s.monthly}
           </button>
           <button
             type="button"
@@ -158,7 +164,7 @@ export function PricingView({
                 : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
-            Yearly (Save 30%)
+            {s.yearlySave}
           </button>
         </div>
       </section>
@@ -188,31 +194,41 @@ export function PricingView({
       <section className="bg-surface-lowest border border-outline-variant rounded-[16px] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
           <div>
-            <span className="text-on-surface-variant text-xs block">Current plan</span>
+            <span className="text-on-surface-variant text-xs block">{s.currentPlanLabel}</span>
             <span className="font-semibold text-on-surface">
               {subscription.planId === 'csc_partner'
-                ? 'CSC / Jan Seva Partner'
+                ? s.cscTitle
                 : subscription.planId === 'plus'
-                ? 'KaamSetu Plus'
-                : 'Free Citizen'}
+                ? s.plusTitle
+                : s.freeTitle}
             </span>
           </div>
           <div className="h-7 w-px bg-outline-variant hidden sm:block" aria-hidden="true" />
           <div>
-            <span className="text-on-surface-variant text-xs block">Document scans ({subscription.usageMonth})</span>
+            <span className="text-on-surface-variant text-xs block">
+              {s.docScansLabel} ({subscription.usageMonth})
+            </span>
             <span className="font-mono text-xs font-semibold text-on-surface tabular-nums">
               {paidActive
-                ? `${subscription.docScansUsed} used · Unlimited`
-                : `${subscription.docScansUsed} / ${config.freeDocScanLimit} free`}
+                ? formatStr(s.usedUnlimitedTpl, { used: subscription.docScansUsed })
+                : formatStr(s.usedOfFreeTpl, {
+                    used: subscription.docScansUsed,
+                    limit: config.freeDocScanLimit,
+                  })}
             </span>
           </div>
           <div className="h-7 w-px bg-outline-variant hidden sm:block" aria-hidden="true" />
           <div>
-            <span className="text-on-surface-variant text-xs block">Voice &amp; AI queries ({subscription.usageMonth})</span>
+            <span className="text-on-surface-variant text-xs block">
+              {s.voiceQueriesLabel} ({subscription.usageMonth})
+            </span>
             <span className="font-mono text-xs font-semibold text-on-surface tabular-nums">
               {paidActive
-                ? `${subscription.voiceQueriesUsed} used · Unlimited`
-                : `${subscription.voiceQueriesUsed} / ${config.freeVoiceQueryLimit} free`}
+                ? formatStr(s.usedUnlimitedTpl, { used: subscription.voiceQueriesUsed })
+                : formatStr(s.usedOfFreeTpl, {
+                    used: subscription.voiceQueriesUsed,
+                    limit: config.freeVoiceQueryLimit,
+                  })}
             </span>
           </div>
         </div>
@@ -224,7 +240,7 @@ export function PricingView({
             disabled={downgrading}
             className="text-xs font-semibold text-on-surface-variant hover:text-on-surface underline cursor-pointer disabled:opacity-50"
           >
-            {downgrading ? 'Updating...' : 'Switch to Free plan'}
+            {downgrading ? s.updatingBtn : s.switchToFreeBtn}
           </button>
         )}
       </section>
@@ -235,42 +251,42 @@ export function PricingView({
         <article className="bg-surface-lowest border border-outline-variant rounded-[20px] p-6 flex flex-col justify-between gap-6">
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <span className="text-xs font-semibold text-on-surface-variant">For every citizen</span>
+              <span className="text-xs font-semibold text-on-surface-variant">{s.freeTag}</span>
               <h2 className="font-headline text-[21px] font-semibold text-on-surface">
-                Free Citizen
+                {s.freeTitle}
               </h2>
               <div className="flex items-baseline gap-1 pt-2">
                 <span className="font-headline text-[34px] font-bold text-on-surface tabular-nums">
                   ₹0
                 </span>
-                <span className="text-xs text-on-surface-variant">/ forever</span>
+                <span className="text-xs text-on-surface-variant">{s.perForever}</span>
               </div>
               <p className="text-sm text-on-surface-variant leading-relaxed pt-1">
-                Explore all Central &amp; State schemes and prepare your basic checklist at home.
+                {s.freeDesc}
               </p>
             </div>
 
             <ul className="flex flex-col gap-2.5 text-sm text-on-surface pt-2 border-t border-outline-variant">
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Browse all Central &amp; State schemes with official .gov.in links</span>
+                <span>{s.freeFeat1}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Step-by-step eligibility intake in 23 Indian languages</span>
+                <span>{s.freeFeat2}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
                 <span className="tabular-nums">
                   {config.gateDocumentScan
-                    ? `${config.freeDocScanLimit} free AI document scan per month`
-                    : 'AI document photo/PDF scans included'}
+                    ? formatStr(s.freeFeat3GatedTpl, { limit: config.freeDocScanLimit })
+                    : s.freeFeat3Included}
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
                 <span className="tabular-nums">
-                  {config.freeVoiceQueryLimit} voice &amp; chat questions per month
+                  {formatStr(s.freeFeat4Tpl, { limit: config.freeVoiceQueryLimit })}
                 </span>
               </li>
             </ul>
@@ -282,7 +298,7 @@ export function PricingView({
             onClick={() => void handleDowngrade()}
             className="w-full px-4 py-2.5 rounded-[10px] border border-outline-variant bg-surface-low text-on-surface text-xs font-semibold hover:bg-surface-container disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
           >
-            {subscription.planId === 'free' ? 'Current Plan' : 'Use Free Plan'}
+            {subscription.planId === 'free' ? s.currentPlanBtn : s.useFreePlanBtn}
           </button>
         </article>
 
@@ -291,10 +307,10 @@ export function PricingView({
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
               <span className="text-xs font-semibold text-primary">
-                Most popular · For families &amp; applicants
+                {s.plusTag}
               </span>
               <h2 className="font-headline text-[21px] font-semibold text-on-surface">
-                KaamSetu Plus
+                {s.plusTitle}
               </h2>
               <div className="flex items-baseline gap-1 pt-2">
                 <span className="font-headline text-[34px] font-bold text-on-surface tabular-nums">
@@ -303,30 +319,30 @@ export function PricingView({
                 <span className="text-xs text-on-surface-variant">{cycleLabel}</span>
               </div>
               <p className="text-sm text-on-surface-variant leading-relaxed pt-1">
-                Complete paperwork preparation without limits or repeat trips to government offices.
+                {s.plusDesc}
               </p>
             </div>
 
             <ul className="flex flex-col gap-2.5 text-sm text-on-surface pt-2 border-t border-outline-variant">
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Unlimited AI photo &amp; PDF document verification (Zero-PII)</span>
+                <span>{s.plusFeat1}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Unlimited Real-Time Live Voice Assistant in 23 Indian languages</span>
+                <span>{s.plusFeat2}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Live .gov.in official rules check before submission</span>
+                <span>{s.plusFeat3}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Printable &amp; shareable CSC-ready readiness checklist packet</span>
+                <span>{s.plusFeat4}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Cloud sync for all family scheme applications</span>
+                <span>{s.plusFeat5}</span>
               </li>
             </ul>
           </div>
@@ -340,8 +356,8 @@ export function PricingView({
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>
               {subscription.planId === 'plus' && paidActive
-                ? 'Active Plan'
-                : `Upgrade to Plus · ₹${plusPrice}`}
+                ? s.activePlanBtn
+                : formatStr(s.upgradePlusBtnTpl, { price: plusPrice })}
             </span>
           </button>
         </article>
@@ -351,10 +367,10 @@ export function PricingView({
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
               <span className="text-xs font-semibold text-secondary">
-                For CSC, VLE &amp; Jan Seva Kendras
+                {s.cscTag}
               </span>
               <h2 className="font-headline text-[21px] font-semibold text-on-surface">
-                CSC / Jan Seva Partner
+                {s.cscTitle}
               </h2>
               <div className="flex items-baseline gap-1 pt-2">
                 <span className="font-headline text-[34px] font-bold text-on-surface tabular-nums">
@@ -363,26 +379,26 @@ export function PricingView({
                 <span className="text-xs text-on-surface-variant">{cycleLabel}</span>
               </div>
               <p className="text-sm text-on-surface-variant leading-relaxed pt-1">
-                Built for village-level operators preparing scheme documents for dozens of citizens daily.
+                {s.cscDesc}
               </p>
             </div>
 
             <ul className="flex flex-col gap-2.5 text-sm text-on-surface pt-2 border-t border-outline-variant">
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Everything included in KaamSetu Plus</span>
+                <span>{s.cscFeat1}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Commercial desk license for multi-citizen document screening</span>
+                <span>{s.cscFeat2}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Unlimited print/export checklists for walk-in applicants</span>
+                <span>{s.cscFeat3}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Priority official rule updates across all 28 States &amp; 8 UTs</span>
+                <span>{s.cscFeat4}</span>
               </li>
             </ul>
           </div>
@@ -394,8 +410,8 @@ export function PricingView({
             className="w-full px-4 py-2.5 rounded-[10px] bg-on-surface text-surface-lowest text-xs font-semibold hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer whitespace-nowrap ks-focus"
           >
             {subscription.planId === 'csc_partner' && paidActive
-              ? 'Active Partner Plan'
-              : `Activate CSC Partner · ₹${cscPrice}`}
+              ? s.activePartnerBtn
+              : formatStr(s.activateCscBtnTpl, { price: cscPrice })}
           </button>
         </article>
       </section>
@@ -412,10 +428,15 @@ export function PricingView({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 id="checkout-heading" className="font-headline text-lg font-semibold text-on-surface">
-                  Activate {checkoutPlan === 'plus' ? 'KaamSetu Plus' : 'CSC / Jan Seva Partner'}
+                  {formatStr(s.activateModalTitleTpl, {
+                    plan: checkoutPlan === 'plus' ? s.plusTitle : s.cscTitle,
+                  })}
                 </h2>
                 <p className="text-xs text-on-surface-variant mt-0.5 tabular-nums">
-                  ₹{getPlanPriceInr(checkoutPlan, cycle, config)} billed {cycle}
+                  {formatStr(s.billedCycleTpl, {
+                    price: getPlanPriceInr(checkoutPlan, cycle, config),
+                    cycle: cycle === 'yearly' ? s.yearlySave : s.monthly,
+                  })}
                 </p>
               </div>
               <button
@@ -431,14 +452,14 @@ export function PricingView({
             {!isSignedIn ? (
               <div className="flex flex-col gap-3">
                 <p className="text-sm text-on-surface-variant leading-relaxed">
-                  Sign in with Google first so your subscription and unlocked features stay linked to your account across devices.
+                  {s.signInPrompt}
                 </p>
                 <button
                   type="button"
                   onClick={() => void onSignIn()}
                   className="w-full px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer"
                 >
-                  Sign in with Google to continue
+                  {s.signInContinueBtn}
                 </button>
               </div>
             ) : (
@@ -454,7 +475,7 @@ export function PricingView({
                     }`}
                   >
                     <Smartphone className="w-4 h-4" aria-hidden="true" />
-                    <span>UPI (GPay / PhonePe)</span>
+                    <span>{s.upiOption}</span>
                   </button>
                   <button
                     type="button"
@@ -466,13 +487,13 @@ export function PricingView({
                     }`}
                   >
                     <CreditCard className="w-4 h-4" aria-hidden="true" />
-                    <span>Card / NetBanking</span>
+                    <span>{s.cardOption}</span>
                   </button>
                 </div>
 
                 {paymentMode === 'test_upi' && (
                   <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
-                    <span>UPI ID (optional in sandbox mode)</span>
+                    <span>{s.upiLabel}</span>
                     <input
                       type="text"
                       value={upiId}
@@ -484,7 +505,7 @@ export function PricingView({
                 )}
 
                 <p className="text-[11px] text-on-surface-variant bg-surface-low border border-outline-variant rounded-[10px] px-3 py-2 leading-relaxed">
-                  Sandbox test mode is active — no real money is charged. Connect Razorpay or Stripe API keys on the backend to enable live payments.
+                  {s.sandboxNotice}
                 </p>
 
                 <button
@@ -495,8 +516,10 @@ export function PricingView({
                   {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                   <span>
                     {submitting
-                      ? 'Activating subscription...'
-                      : `Confirm & Unlock · ₹${getPlanPriceInr(checkoutPlan, cycle, config)}`}
+                      ? s.activatingBtn
+                      : formatStr(s.confirmUnlockBtnTpl, {
+                          price: getPlanPriceInr(checkoutPlan, cycle, config),
+                        })}
                   </span>
                 </button>
               </form>

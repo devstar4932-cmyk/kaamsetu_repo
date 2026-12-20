@@ -236,6 +236,23 @@ async function startServer() {
     });
   });
 
+  app.get('/api/config/monetization', (_req: Request, res: Response) => {
+    res.json({
+      plusPriceInr: 49,
+      plusYearlyInr: 399,
+      cscPriceInr: 299,
+      cscYearlyInr: 2499,
+      freeDocScanLimit: 1,
+      freeVoiceQueryLimit: 5,
+      gateDocumentScan: true,
+      gateLiveVoice: true,
+      gateOfficialVerify: true,
+      gatePrintExport: true,
+      gateDocumentVault: true,
+      source: 'default',
+    });
+  });
+
   // Backend Scheme Catalog API (all 43 Central + 28 States + 8 UTs schemes served from server)
   app.get('/api/schemes', (req: Request, res: Response) => {
     const level = typeof req.query.level === 'string' ? req.query.level.toLowerCase() : 'all';
@@ -313,11 +330,44 @@ async function startServer() {
     }
   });
 
+  // Sliding-window rate limit for public live AI scheme discovery (8 requests / 10 min per IP)
+  const discoverRateBuckets = new Map<string, number[]>();
+  const DISCOVER_WINDOW_MS = 10 * 60 * 1000;
+  const DISCOVER_MAX_PER_WINDOW = 8;
+
   // Live Scheme Discovery & Sync via Gemini + Google Search Grounding
   app.post('/api/schemes/discover', async (req: Request, res: Response) => {
     try {
-      const rawQuery = typeof req.body?.query === 'string' ? redactPII(req.body.query.trim()) : '';
-      const rawState = typeof req.body?.stateName === 'string' ? redactPII(req.body.stateName.trim()) : '';
+      const clientIp =
+        (typeof req.headers['x-forwarded-for'] === 'string'
+          ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+          : '') ||
+        req.ip ||
+        'unknown';
+      const nowMs = Date.now();
+      const recentHits = (discoverRateBuckets.get(clientIp) || []).filter(
+        (ts) => nowMs - ts < DISCOVER_WINDOW_MS
+      );
+      if (recentHits.length >= DISCOVER_MAX_PER_WINDOW) {
+        discoverRateBuckets.set(clientIp, recentHits);
+        res.status(429).json({
+          error: 'Too many live AI scheme searches right now. Please wait a few minutes and try again.',
+        });
+        return;
+      }
+      recentHits.push(nowMs);
+      discoverRateBuckets.set(clientIp, recentHits);
+      if (discoverRateBuckets.size > 500) {
+        const oldestKey = discoverRateBuckets.keys().next().value;
+        if (oldestKey) discoverRateBuckets.delete(oldestKey);
+      }
+
+      const rawQuery =
+        typeof req.body?.query === 'string' ? redactPII(req.body.query.trim()).slice(0, 120) : '';
+      const rawState =
+        typeof req.body?.stateName === 'string'
+          ? redactPII(req.body.stateName.trim()).slice(0, 60)
+          : '';
       if (!rawQuery || rawQuery.length < 3) {
         res.status(400).json({ error: 'Enter a Central or State scheme name to discover and sync.' });
         return;
@@ -576,10 +626,11 @@ async function startServer() {
         typeof req.headers['x-sync-secret'] === 'string' ? req.headers['x-sync-secret'].trim() : '';
       const triggerMode = typeof req.body?.trigger === 'string' ? req.body.trigger.trim() : 'on-demand';
 
-      if (configuredSecret && (triggerMode === 'cron' || providedSecret.length > 0)) {
+      if (configuredSecret) {
         const expectedBuf = Buffer.from(configuredSecret);
         const actualBuf = Buffer.from(providedSecret);
         if (
+          providedSecret.length === 0 ||
           expectedBuf.length !== actualBuf.length ||
           !crypto.timingSafeEqual(expectedBuf, actualBuf)
         ) {

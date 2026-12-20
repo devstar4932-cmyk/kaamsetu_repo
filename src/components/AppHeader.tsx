@@ -1,6 +1,7 @@
 import { Landmark, Languages, ArrowLeft, RotateCcw, Menu, X, LogIn, LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { INDIAN_LANGUAGES, getPageStrings, getStrings } from '../data/languages';
+import { getPricingStrings } from '../data/pricingTranslations';
 import type { AppView } from '../types';
 import { ProgressRail } from './ProgressRail';
 
@@ -32,6 +33,7 @@ export function AppHeader({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const t = getStrings(language);
   const p = getPageStrings(language);
+  const pr = getPricingStrings(language);
 
   const isFlowView =
     currentView === 'intake' ||
@@ -44,7 +46,7 @@ export function AppHeader({
     { label: t.navDirectory, view: 'directory' },
     { label: t.navVoice, view: 'voice' },
     { label: t.navReport, view: 'report' },
-    { label: planLabel || 'Plans', view: 'pricing' },
+    { label: planLabel || pr.navPlans, view: 'pricing' },
   ];
 
   const flowSubtitle: Record<string, string> = {

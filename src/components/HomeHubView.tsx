@@ -163,17 +163,30 @@ export function HomeHubView({
           </div>
 
           {filteredFeatured.length === 0 ? (
-            <div className="bg-surface-lowest border border-outline-variant rounded-[16px] p-6 text-center flex flex-col items-center gap-2">
+            <div className="bg-surface-lowest border border-outline-variant rounded-[16px] p-6 text-center flex flex-col items-center gap-3">
               <p className="text-sm font-medium text-on-surface">
                 {formatStr(p.noSchemeMatchTpl, { query: searchQuery })}
               </p>
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="text-xs font-semibold text-primary hover:underline cursor-pointer"
-              >
-                {p.clearSearch}
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {searchQuery.trim().length >= 3 && (
+                  <button
+                    type="button"
+                    onClick={() => onSearchToDirectory(searchQuery.trim())}
+                    className="px-4 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
+                  >
+                    {language === 'hi'
+                      ? `"${searchQuery.trim()}" को लाइव AI से खोजें`
+                      : `Search "${searchQuery.trim()}" live with AI`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  {p.clearSearch}
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">

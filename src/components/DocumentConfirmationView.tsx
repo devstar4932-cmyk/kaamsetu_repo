@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FileText,
   Upload,
@@ -9,22 +9,40 @@ import {
   Loader2,
   AlertTriangle,
   Sparkles,
+  FolderLock,
+  BookmarkPlus,
+  Check,
+  Lock,
+  FolderOpen,
 } from 'lucide-react';
 import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
 import { apiUrl } from '../utils/apiBase';
 import { speakText, stopSpeaking } from '../utils/speech';
+import {
+  DOC_CATEGORIES,
+  getDocCategoryLabel,
+  inferDocCategory,
+  type DocCategory,
+  type SavedDocumentRecord,
+} from '../utils/documentVaultLogic';
 import type { AppView, SchemeDefinition, UploadedDocumentState } from '../types';
-
 import type { GatedFeature } from '../utils/monetization';
 
 interface DocumentConfirmationViewProps {
   language: string;
   activeScheme: SchemeDefinition;
   uploadedDoc: UploadedDocumentState | null;
+  savedDocs: SavedDocumentRecord[];
+  vaultLoading: boolean;
+  isPaidSubscriber: boolean;
+  isSignedIn: boolean;
   onSetDoc: (doc: UploadedDocumentState | null) => void;
   onLoadSampleDoc: () => void;
   onUpdateFieldValue: (fieldId: string, value: string) => void;
   onToggleConfirmed: (confirmed: boolean) => void;
+  onSaveDocToVault: (docLabel: string, docCategory: DocCategory) => Promise<void>;
+  onLoadDocFromVault: (saved: SavedDocumentRecord) => void;
+  onDeleteVaultDoc: (docId: string) => Promise<void>;
   onNavigate: (view: AppView) => void;
   onCheckFeatureAccess: (feature: GatedFeature) => boolean;
   onRecordUsage: (feature: 'document_scan') => void;
@@ -34,10 +52,17 @@ export function DocumentConfirmationView({
   language,
   activeScheme,
   uploadedDoc,
+  savedDocs,
+  vaultLoading,
+  isPaidSubscriber,
+  isSignedIn,
   onSetDoc,
   onLoadSampleDoc,
   onUpdateFieldValue,
   onToggleConfirmed,
+  onSaveDocToVault,
+  onLoadDocFromVault,
+  onDeleteVaultDoc,
   onNavigate,
   onCheckFeatureAccess,
   onRecordUsage,
@@ -48,9 +73,78 @@ export function DocumentConfirmationView({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
+  // Subscriber Document Vault save state
+  const [vaultLabel, setVaultLabel] = useState('');
+  const [vaultCategory, setVaultCategory] = useState<DocCategory>('identity_other');
+  const [savingVault, setSavingVault] = useState(false);
+  const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+  const [vaultMsg, setVaultMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const isHi = language === 'hi';
   const t = getStrings(language);
   const p = getPageStrings(language);
   const langOpt = getLanguageOption(language);
+
+  useEffect(() => {
+    if (!uploadedDoc) return;
+    const cleanBase = uploadedDoc.fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    setVaultLabel(cleanBase || `${activeScheme.shortName} document`);
+    setVaultCategory(inferDocCategory(uploadedDoc.fileName, uploadedDoc.excerptTitle));
+    setVaultMsg(null);
+  }, [uploadedDoc?.fileName, uploadedDoc?.excerptTitle, activeScheme.shortName]);
+
+  const handleSaveVaultSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uploadedDoc || savingVault) return;
+    setVaultMsg(null);
+
+    if (!onCheckFeatureAccess('document_vault')) {
+      return;
+    }
+
+    const cleanLabel = vaultLabel.trim();
+    if (cleanLabel.length < 2) {
+      setVaultMsg({
+        type: 'error',
+        text: isHi ? 'कृपया दस्तावेज़ का छोटा नाम लिखें।' : 'Please enter a short label for this document.',
+      });
+      return;
+    }
+
+    setSavingVault(true);
+    try {
+      await onSaveDocToVault(cleanLabel, vaultCategory);
+      setVaultMsg({
+        type: 'success',
+        text: isHi
+          ? 'दस्तावेज़ आपके वॉल्ट में सुरक्षित हो गया — अब आप इसे भविष्य की योजनाओं में उपयोग कर सकते हैं।'
+          : 'Saved to your Document Vault — ready to reuse on future schemes.',
+      });
+    } catch (err) {
+      setVaultMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to save document right now.',
+      });
+    } finally {
+      setSavingVault(false);
+    }
+  };
+
+  const handleDeleteVault = async (docId: string) => {
+    if (deletingDocId) return;
+    setDeletingDocId(docId);
+    setVaultMsg(null);
+    try {
+      await onDeleteVaultDoc(docId);
+    } catch (err) {
+      setVaultMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to delete saved document.',
+      });
+    } finally {
+      setDeletingDocId(null);
+    }
+  };
 
   const processFile = async (file: File) => {
     setExtractError(null);
@@ -167,7 +261,7 @@ export function DocumentConfirmationView({
         onChange={handleFileChange}
       />
 
-      {/* Left Column: Source Document & Excerpt (5 cols) */}
+      {/* Left Column: Source Document, Excerpt & Subscriber Document Vault (5 cols) */}
       <aside className="lg:col-span-5 flex flex-col gap-4">
         <section
           onDragOver={(e) => {
@@ -290,6 +384,192 @@ export function DocumentConfirmationView({
             <div className="bg-error-container/50 border border-error/40 rounded-[12px] p-3 text-xs font-medium text-on-error-container flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{extractError}</span>
+            </div>
+          )}
+        </section>
+
+        {/* Subscriber Document Vault (Store & Reuse Verified Documents for Future Schemes) */}
+        <section
+          aria-label={isHi ? 'सब्सक्राइबर डॉक्यूमेंट वॉल्ट' : 'Subscriber Document Vault'}
+          className="bg-surface-lowest border border-outline-variant rounded-[20px] p-5 flex flex-col gap-4"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-[10px] bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <FolderLock className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-on-surface leading-tight">
+                  {isHi ? 'डॉक्यूमेंट वॉल्ट (भविष्य के लिए सेव करें)' : 'Document Vault (Save for Future Use)'}
+                </h2>
+                <p className="text-[11px] text-on-surface-variant">
+                  {isHi
+                    ? 'सत्यापित दस्तावेज़ सुरक्षित रखें और अन्य योजनाओं में दोबारा उपयोग करें'
+                    : 'Store verified papers once and reuse across future schemes'}
+                </p>
+              </div>
+            </div>
+            {!isPaidSubscriber && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[10px] font-semibold shrink-0">
+                <Lock className="w-3 h-3" aria-hidden="true" />
+                <span>Plus</span>
+              </span>
+            )}
+          </div>
+
+          {uploadedDoc && (
+            isPaidSubscriber ? (
+              <form onSubmit={handleSaveVaultSubmit} className="flex flex-col gap-2.5 bg-surface-low border border-outline-variant rounded-[12px] p-3">
+                <label className="flex flex-col gap-1 text-[11px] font-semibold text-on-surface">
+                  <span>{isHi ? 'दस्तावेज़ का नाम' : 'Document label'}</span>
+                  <input
+                    type="text"
+                    value={vaultLabel}
+                    onChange={(e) => setVaultLabel(e.target.value)}
+                    maxLength={120}
+                    placeholder={isHi ? 'जैसे: 7/12 भूमि रिकॉर्ड' : 'e.g. Shirur 7/12 Land Extract'}
+                    className="px-2.5 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={vaultCategory}
+                    onChange={(e) => setVaultCategory(e.target.value as DocCategory)}
+                    aria-label={isHi ? 'दस्तावेज़ श्रेणी' : 'Document category'}
+                    className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs font-medium text-on-surface focus:border-primary focus:outline-none cursor-pointer"
+                  >
+                    {DOC_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {isHi ? c.labelHi : c.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={savingVault}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap ks-focus"
+                  >
+                    {savingVault ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{isHi ? 'वॉल्ट में सेव करें' : 'Save to Vault'}</span>
+                  </button>
+                </div>
+                <span className="text-[10px] text-on-surface-variant">
+                  {isHi
+                    ? 'आधार, बैंक खाता और PAN नंबर अपने आप छुपाकर सेव किए जाते हैं।'
+                    : 'Aadhaar, PAN, and bank account numbers are automatically redacted before saving.'}
+                </span>
+              </form>
+            ) : (
+              <div className="bg-surface-low border border-outline-variant rounded-[12px] p-3.5 flex flex-col gap-2.5">
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  {isHi
+                    ? 'फ्री प्लान में दस्तावेज़ सेव नहीं होते। कामसेतु प्लस या CSC पार्टनर लेकर अपने सत्यापित कागज़ सुरक्षित रखें ताकि हर योजना में बार-बार अपलोड न करना पड़े।'
+                    : 'Free plan clears documents after each check. Upgrade to KaamSetu Plus or CSC Partner to securely store verified documents and reuse them on future schemes.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onCheckFeatureAccess('document_vault')}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
+                >
+                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{isHi ? 'डॉक्यूमेंट वॉल्ट अनलॉक करें (प्लस)' : 'Save to Document Vault · Upgrade to Plus'}</span>
+                </button>
+              </div>
+            )
+          )}
+
+          {vaultMsg && (
+            <div
+              className={`rounded-[10px] px-3 py-2 text-xs flex items-center gap-2 border ${
+                vaultMsg.type === 'success'
+                  ? 'bg-success-container/60 border-primary/25 text-on-surface'
+                  : 'bg-warning-container/60 border-outline-variant text-on-warning-container'
+              }`}
+            >
+              {vaultMsg.type === 'success' ? (
+                <Check className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>{vaultMsg.text}</span>
+            </div>
+          )}
+
+          {/* Saved Vault List */}
+          {isSignedIn && (
+            <div className="flex flex-col gap-2 pt-1 border-t border-outline-variant">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-on-surface">
+                  {isHi ? 'सेव किए गए दस्तावेज़' : 'Your saved documents'}
+                </span>
+                <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
+                  {savedDocs.length}
+                </span>
+              </div>
+
+              {vaultLoading ? (
+                <div className="flex items-center gap-2 text-xs text-on-surface-variant py-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" aria-hidden="true" />
+                  <span>{isHi ? 'वॉल्ट लोड हो रहा है...' : 'Loading saved documents...'}</span>
+                </div>
+              ) : savedDocs.length === 0 ? (
+                <p className="text-xs text-on-surface-variant py-1">
+                  {isPaidSubscriber
+                    ? isHi
+                      ? 'अभी कोई दस्तावेज़ सेव नहीं है। ऊपर से अपना सत्यापित कागज़ सेव करें।'
+                      : 'No documents saved yet. Save a verified paper above to reuse it later.'
+                    : isHi
+                      ? 'सब्सक्रिप्शन लेने के बाद आपके सेव किए गए दस्तावेज़ यहाँ दिखेंगे।'
+                      : 'Saved documents from your Plus or CSC Partner plan will appear here.'}
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {savedDocs.map((docItem) => (
+                    <li
+                      key={docItem.id}
+                      className="rounded-[12px] border border-outline-variant bg-surface-low p-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-on-surface truncate">
+                          {docItem.docLabel}
+                        </p>
+                        <p className="text-[11px] text-on-surface-variant truncate">
+                          {getDocCategoryLabel(docItem.docCategory, language)} · {docItem.fields.length}{' '}
+                          {isHi ? 'विवरण' : 'fields'}
+                          {docItem.savedAtLabel ? ` · ${docItem.savedAtLabel}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onLoadDocFromVault(docItem)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-primary/10 text-primary text-[11px] font-semibold hover:bg-primary/15 cursor-pointer ks-focus"
+                        >
+                          <FolderOpen className="w-3 h-3" aria-hidden="true" />
+                          <span>{isHi ? 'उपयोग करें' : 'Use'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteVault(docItem.id)}
+                          disabled={deletingDocId === docItem.id}
+                          aria-label={`Delete saved document ${docItem.docLabel}`}
+                          className="w-7 h-7 rounded-[8px] border border-outline-variant bg-surface-lowest text-on-surface-variant hover:text-error flex items-center justify-center cursor-pointer disabled:opacity-50"
+                        >
+                          {deletingDocId === docItem.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </section>

@@ -1,8 +1,17 @@
-import { useMemo, useState } from 'react';
-import { Search, Mic, ExternalLink, ArrowLeft } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Search,
+  Mic,
+  ExternalLink,
+  ArrowLeft,
+  Sparkles,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
 import { INDIAN_STATES, formatStr, getPageStrings } from '../data/languages';
 import { searchSchemesByVector, type SchemeVectorRecord } from '../utils/schemeVectorDb';
-import type { AppView, GovLevel, SchemeDefinition, SchemeSector } from '../types';
+import type { AppView, GovLevel, GroundedSource, SchemeDefinition, SchemeSector } from '../types';
 
 interface SchemeDirectoryViewProps {
   language: string;
@@ -11,6 +20,14 @@ interface SchemeDirectoryViewProps {
   initialQuery: string;
   onNavigate: (view: AppView) => void;
   onSelectSchemeAndPrepare: (schemeId: string, destination?: AppView) => void;
+  onDiscoverMissingScheme: (
+    query: string,
+    stateName?: string
+  ) => Promise<{
+    scheme: SchemeDefinition;
+    sources: GroundedSource[];
+    syncedToDb: boolean;
+  }>;
 }
 
 const SECTORS: SchemeSector[] = [
@@ -30,7 +47,9 @@ export function SchemeDirectoryView({
   initialQuery,
   onNavigate,
   onSelectSchemeAndPrepare,
+  onDiscoverMissingScheme,
 }: SchemeDirectoryViewProps) {
+  const isHi = language === 'hi';
   const p = getPageStrings(language);
   const sectorLabel: Record<SchemeSector, string> = {
     All: p.allSectors,
@@ -45,6 +64,19 @@ export function SchemeDirectoryView({
   const [govLevel, setGovLevel] = useState<GovLevel>('all');
   const [selectedState, setSelectedState] = useState('all');
   const [selectedSector, setSelectedSector] = useState<SchemeSector>('All');
+
+  // Live AI missing-scheme search & DB sync state
+  const [discovering, setDiscovering] = useState(false);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [discoveredResult, setDiscoveredResult] = useState<{
+    scheme: SchemeDefinition;
+    sources: GroundedSource[];
+    syncedToDb: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    setQuery(initialQuery);
+  }, [initialQuery]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -81,7 +113,39 @@ export function SchemeDirectoryView({
     setGovLevel('all');
     setSelectedState('all');
     setSelectedSector('All');
+    setDiscoverError(null);
   };
+
+  const handleLiveAiSearch = async () => {
+    const trimmed = query.trim();
+    if (trimmed.length < 3 || discovering) return;
+    setDiscovering(true);
+    setDiscoverError(null);
+    setDiscoveredResult(null);
+    try {
+      const stateOpt =
+        selectedState !== 'all'
+          ? INDIAN_STATES.find((st) => st.code === selectedState)?.name
+          : undefined;
+      const result = await onDiscoverMissingScheme(trimmed, stateOpt);
+      setDiscoveredResult(result);
+      // Clear restrictive filters so the newly synced scheme is immediately visible
+      setGovLevel('all');
+      setSelectedSector('All');
+    } catch (err) {
+      setDiscoverError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'लाइव AI खोज अभी उपलब्ध नहीं है। कृपया दोबारा कोशिश करें।'
+            : 'Unable to run live AI scheme search right now. Please try again.'
+      );
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const canTriggerLiveSearch = query.trim().length >= 3;
 
   return (
     <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
@@ -104,7 +168,15 @@ export function SchemeDirectoryView({
           </p>
         </div>
 
-        <div className="relative flex items-center w-full md:w-80 shrink-0">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (filtered.length === 0 && canTriggerLiveSearch) {
+              void handleLiveAiSearch();
+            }
+          }}
+          className="relative flex items-center w-full md:w-96 shrink-0"
+        >
           <Search
             className="w-4 h-4 absolute left-3 text-on-surface-variant pointer-events-none"
             aria-hidden="true"
@@ -112,7 +184,10 @@ export function SchemeDirectoryView({
           <input
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setDiscoverError(null);
+            }}
             aria-label={p.dirSearchPlaceholder}
             placeholder={p.dirSearchPlaceholder}
             className="w-full pl-9 pr-11 py-2.5 rounded-[12px] bg-surface-lowest border border-outline-variant text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
@@ -126,7 +201,7 @@ export function SchemeDirectoryView({
           >
             <Mic className="w-4 h-4" aria-hidden="true" />
           </button>
-        </div>
+        </form>
       </section>
 
       {/* Filter Bar */}
@@ -167,7 +242,7 @@ export function SchemeDirectoryView({
           >
             {INDIAN_STATES.map((st) => (
               <option key={st.code} value={st.code}>
-                {st.name}
+                {st.code === 'all' && isHi ? 'सभी 28 राज्य और 8 केंद्र शासित प्रदेश' : st.name}
               </option>
             ))}
           </select>
@@ -191,38 +266,146 @@ export function SchemeDirectoryView({
         </div>
       </section>
 
-      {/* Result count line */}
-      <div className="flex items-center justify-between text-xs text-on-surface-variant">
+      {/* Live AI Discovered Scheme Banner */}
+      {discoveredResult && (
+        <section className="bg-success-container/55 border border-primary/25 rounded-[16px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <CheckCircle2 className="w-5 h-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="flex flex-col gap-1 min-w-0">
+              <p className="text-sm font-semibold text-on-surface">
+                {isHi
+                  ? `"${discoveredResult.scheme.name}" आधिकारिक पोर्टल से मिल गई और सूची में जुड़ गई!`
+                  : `Found "${discoveredResult.scheme.name}" from official portals and added to catalog!`}
+              </p>
+              <p className="text-xs text-on-surface-variant">
+                {discoveredResult.syncedToDb
+                  ? isHi
+                    ? 'क्लाउड डेटाबेस में भी सिंक हो गई।'
+                    : 'Synced to Cloud Firestore DB for all citizens.'
+                  : isHi
+                    ? 'अभी तैयारी के लिए उपलब्ध है (स्थायी सिंक के लिए साइन इन करें)।'
+                    : 'Ready to prepare now (sign in to permanently sync new schemes to Firestore).'}
+              </p>
+              {discoveredResult.sources.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {discoveredResult.sources.slice(0, 3).map((src) => (
+                    <a
+                      key={src.url}
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-[11px] text-primary hover:underline"
+                    >
+                      <span>
+                        {src.title || src.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
+                      </span>
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectSchemeAndPrepare(discoveredResult.scheme.id, 'intake')}
+            className="px-4 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors whitespace-nowrap shrink-0 cursor-pointer ks-focus"
+          >
+            {p.prepareNowBtn}
+          </button>
+        </section>
+      )}
+
+      {discoverError && (
+        <div className="bg-warning-container/60 border border-outline-variant rounded-[14px] px-4 py-3 text-xs text-on-warning-container flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{discoverError}</span>
+        </div>
+      )}
+
+      {/* Result count line + Optional Live AI Search prompt */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-on-surface-variant">
         <span className="tabular-nums">
           {formatStr(p.dirShowingTpl, { shown: filtered.length, total: schemes.length })}
         </span>
-        {(query || govLevel !== 'all' || selectedState !== 'all' || selectedSector !== 'All') && (
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="font-semibold text-primary hover:underline cursor-pointer"
-          >
-            {p.dirResetFilters}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {canTriggerLiveSearch && filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleLiveAiSearch()}
+              disabled={discovering}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-primary/10 text-primary font-semibold hover:bg-primary/15 disabled:opacity-60 transition-colors cursor-pointer ks-focus"
+            >
+              {discovering ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>
+                {discovering
+                  ? isHi
+                    ? 'सरकारी पोर्टल खोजे जा रहे हैं...'
+                    : 'Searching official portals...'
+                  : isHi
+                    ? `"${query.trim()}" नहीं मिली? लाइव AI से खोजें और जोड़ें`
+                    : `Missing "${query.trim()}"? Search live with AI & add`}
+              </span>
+            </button>
+          )}
+          {(query || govLevel !== 'all' || selectedState !== 'all' || selectedSector !== 'All') && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="font-semibold text-primary hover:underline cursor-pointer"
+            >
+              {p.dirResetFilters}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Scheme Grid */}
       {filtered.length === 0 ? (
-        <div className="bg-surface-lowest border border-outline-variant rounded-[20px] p-10 text-center flex flex-col items-center gap-3">
+        <div className="bg-surface-lowest border border-outline-variant rounded-[20px] p-8 sm:p-10 text-center flex flex-col items-center gap-3">
           <p className="font-headline text-lg font-semibold text-on-surface">
             {p.dirEmptyTitle}
           </p>
-          <p className="text-sm text-on-surface-variant max-w-md">
+          <p className="text-sm text-on-surface-variant max-w-lg">
             {formatStr(p.dirEmptySubTpl, { query: query || '...' })}
           </p>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="mt-1 px-4 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer"
-          >
-            {p.dirShowAllBtn}
-          </button>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
+            {canTriggerLiveSearch && (
+              <button
+                type="button"
+                onClick={() => void handleLiveAiSearch()}
+                disabled={discovering}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-60 transition-colors cursor-pointer ks-focus"
+              >
+                {discovering ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>
+                  {discovering
+                    ? isHi
+                      ? 'सरकारी पोर्टल पर लाइव खोज जारी है...'
+                      : 'Searching official .gov.in portals...'
+                    : isHi
+                      ? `"${query.trim()}" को लाइव AI से खोजें और जोड़ें`
+                      : `Search "${query.trim()}" live with AI & add to catalog`}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="px-4 py-2.5 rounded-[10px] border border-outline-variant bg-surface-low text-on-surface text-xs font-semibold hover:bg-surface-container cursor-pointer"
+            >
+              {p.dirShowAllBtn}
+            </button>
+          </div>
         </div>
       ) : (
         <section
@@ -259,15 +442,21 @@ export function SchemeDirectoryView({
               </div>
 
               <footer className="flex items-center justify-between gap-2 pt-3 border-t border-outline-variant">
-                <a
-                  href={scheme.portalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-primary text-xs font-semibold hover:underline min-w-0 truncate"
-                >
-                  <span className="truncate">{scheme.portalLabel}</span>
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                </a>
+                {/^https?:\/\//i.test(scheme.portalUrl) ? (
+                  <a
+                    href={scheme.portalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-primary text-xs font-semibold hover:underline min-w-0 truncate"
+                  >
+                    <span className="truncate">{scheme.portalLabel}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span className="text-on-surface-variant text-xs font-medium truncate">
+                    {scheme.portalLabel}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => onSelectSchemeAndPrepare(scheme.id, 'intake')}

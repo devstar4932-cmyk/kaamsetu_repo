@@ -13,12 +13,24 @@ import {
   saveUserSessionToFirestore,
 } from './utils/sessionStore';
 import {
+  discoverAndSyncSchemeFromSearch,
   loadSchemesFromFirestore,
 } from './utils/schemeCatalogStore';
 import {
+  buildLocalVectorRecord,
   loadSchemeVectorsFromFirestore,
   type SchemeVectorRecord,
 } from './utils/schemeVectorDb';
+import {
+  hydrateUploadedDocFromVault,
+  type DocCategory,
+  type SavedDocumentRecord,
+} from './utils/documentVaultLogic';
+import {
+  deleteDocumentFromVault,
+  loadSavedDocumentsFromVault,
+  saveDocumentToVault,
+} from './utils/documentVaultStore';
 import {
   activateSubscriptionCheckout,
   downgradeToFreePlan,
@@ -52,6 +64,7 @@ import { PreparationWorkspaceView } from './components/PreparationWorkspaceView'
 import { PricingView } from './components/PricingView';
 import { evaluateChecklist } from './data/schemes';
 import { formatStr, getPageStrings, getStrings, isRtlLanguage } from './data/languages';
+import { getPricingStrings } from './data/pricingTranslations';
 import type {
   AppView,
   ChatMessage,
@@ -101,6 +114,8 @@ export default function App() {
     loadGuestSubscription()
   );
   const [paywallReason, setPaywallReason] = useState<string | null>(null);
+  const [savedDocs, setSavedDocs] = useState<SavedDocumentRecord[]>([]);
+  const [vaultLoading, setVaultLoading] = useState(false);
 
   const [currentView, setCurrentView] = useState<AppView>(() => {
     try {
@@ -200,6 +215,7 @@ export default function App() {
       setAuthReady(true);
       if (!user) {
         setSubscription(loadGuestSubscription());
+        setSavedDocs([]);
         return;
       }
 
@@ -207,6 +223,11 @@ export default function App() {
         void loadUserSubscription(user.uid)
           .then((sub) => setSubscription(sub))
           .catch(() => setSubscription(loadGuestSubscription()));
+        setVaultLoading(true);
+        void loadSavedDocumentsFromVault(user.uid)
+          .then((docs) => setSavedDocs(docs))
+          .catch(() => setSavedDocs([]))
+          .finally(() => setVaultLoading(false));
       }
     });
     return unsubscribe;
@@ -482,6 +503,59 @@ export default function App() {
     [activeScheme]
   );
 
+  const handleSaveDocToVault = useCallback(
+    async (docLabel: string, docCategory: DocCategory) => {
+      if (!activeScheme || !activeDoc) return;
+      if (!authUser?.emailVerified) {
+        await handleSignIn();
+        return;
+      }
+      const saved = await saveDocumentToVault({
+        docLabel,
+        docCategory,
+        uploadedDoc: activeDoc,
+        scheme: activeScheme,
+      });
+      setSavedDocs((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
+    },
+    [activeScheme, activeDoc, authUser, handleSignIn]
+  );
+
+  const handleLoadDocFromVault = useCallback(
+    (saved: SavedDocumentRecord) => {
+      if (!activeScheme) return;
+      setDocByScheme((prev) => ({
+        ...prev,
+        [activeScheme.id]: hydrateUploadedDocFromVault(saved),
+      }));
+    },
+    [activeScheme]
+  );
+
+  const handleDeleteVaultDoc = useCallback(
+    async (docId: string) => {
+      if (!authUser?.emailVerified) return;
+      await deleteDocumentFromVault(authUser.uid, docId);
+      setSavedDocs((prev) => prev.filter((d) => d.id !== docId));
+    },
+    [authUser]
+  );
+
+  const handleDiscoverMissingScheme = useCallback(
+    async (queryText: string, stateName?: string) => {
+      const result = await discoverAndSyncSchemeFromSearch(queryText, stateName);
+      const discovered = result.scheme;
+      setSchemes((prev) => [discovered, ...prev.filter((s) => s.id !== discovered.id)]);
+      setVectorMap((prev) => {
+        const next = new Map(prev);
+        next.set(discovered.id, buildLocalVectorRecord(discovered));
+        return next;
+      });
+      return result;
+    },
+    []
+  );
+
   const handleLoadSampleDoc = useCallback(() => {
     if (!activeScheme) return;
     setDocByScheme((prev) => ({
@@ -646,11 +720,12 @@ export default function App() {
     }
   })();
 
+  const pr = getPricingStrings(language);
   const planLabel = isPaidPlan(subscription)
     ? subscription.planId === 'csc_partner'
-      ? 'CSC Partner'
-      : 'Plus'
-    : 'Plans';
+      ? pr.navCscActive
+      : pr.navPlusActive
+    : pr.navPlans;
 
   return (
     <div className="min-h-screen flex flex-col bg-surface text-on-surface pb-16 md:pb-0">
@@ -691,6 +766,7 @@ export default function App() {
           initialQuery={directoryInitialQuery}
           onNavigate={navigate}
           onSelectSchemeAndPrepare={handleSelectSchemeAndPrepare}
+          onDiscoverMissingScheme={handleDiscoverMissingScheme}
         />
       )}
 
@@ -709,10 +785,17 @@ export default function App() {
           language={language}
           activeScheme={activeScheme}
           uploadedDoc={activeDoc}
+          savedDocs={savedDocs}
+          vaultLoading={vaultLoading}
+          isPaidSubscriber={isPaidPlan(subscription)}
+          isSignedIn={Boolean(authUser?.emailVerified)}
           onSetDoc={handleSetDoc}
           onLoadSampleDoc={handleLoadSampleDoc}
           onUpdateFieldValue={handleUpdateFieldValue}
           onToggleConfirmed={handleToggleConfirmed}
+          onSaveDocToVault={handleSaveDocToVault}
+          onLoadDocFromVault={handleLoadDocFromVault}
+          onDeleteVaultDoc={handleDeleteVaultDoc}
           onNavigate={navigate}
           onCheckFeatureAccess={handleCheckFeatureAccess}
           onRecordUsage={handleRecordUsage}
@@ -762,6 +845,7 @@ export default function App() {
 
       {currentView === 'pricing' && (
         <PricingView
+          language={language}
           config={monetizationConfig}
           subscription={subscription}
           isSignedIn={Boolean(authUser?.emailVerified)}
@@ -812,7 +896,7 @@ export default function App() {
               onClick={() => navigate('pricing')}
               className="hover:text-primary font-medium cursor-pointer"
             >
-              Plans &amp; Pricing
+              {pr.footerPlans}
             </button>
           </div>
         </div>

@@ -7,7 +7,8 @@ export type GatedFeature =
   | 'live_voice'
   | 'voice_query'
   | 'official_verify'
-  | 'print_export';
+  | 'print_export'
+  | 'document_vault';
 
 export interface MonetizationConfig {
   plusPriceInr: number;
@@ -20,6 +21,7 @@ export interface MonetizationConfig {
   gateLiveVoice: boolean;
   gateOfficialVerify: boolean;
   gatePrintExport: boolean;
+  gateDocumentVault: boolean;
   updatedAtLabel?: string;
 }
 
@@ -99,6 +101,7 @@ export const DEFAULT_MONETIZATION_CONFIG: MonetizationConfig = {
   gateLiveVoice: true,
   gateOfficialVerify: true,
   gatePrintExport: true,
+  gateDocumentVault: true,
 };
 
 export function getCurrentUsageMonth(date: Date = new Date()): string {
@@ -213,6 +216,15 @@ export function canUseFeature(
         requiredPlan: 'plus',
         remaining: 0,
         reason: 'Printable CSC-ready paperwork packets are included in KaamSetu Plus & CSC Partner plans.',
+      };
+    }
+    case 'document_vault': {
+      if (!config.gateDocumentVault) return { allowed: true, remaining: null };
+      return {
+        allowed: false,
+        requiredPlan: 'plus',
+        remaining: 0,
+        reason: 'Saving verified documents to your Document Vault for future scheme applications is included in KaamSetu Plus & CSC Partner plans.',
       };
     }
   }

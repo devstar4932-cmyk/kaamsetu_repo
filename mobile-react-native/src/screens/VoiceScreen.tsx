@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -12,14 +12,25 @@ import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from '../theme';
 import { voiceAsk } from '../api/client';
-import type { MobileScheme } from '../data/schemes';
+import type { MobileLanguage, MobileScheme } from '../data/schemes';
+import type { MobileStrings } from '../data/i18n';
+import type { MobileGatedFeature } from '../data/monetization';
 
 interface VoiceScreenProps {
   activeScheme: MobileScheme;
-  language: { code: string; label: string; native: string; bcp47: string };
+  language: MobileLanguage;
+  onCheckFeatureAccess: (feature: MobileGatedFeature) => boolean;
+  onRecordUsage: (feature: MobileGatedFeature) => void;
+  strings: MobileStrings;
 }
 
-export function VoiceScreen({ activeScheme, language }: VoiceScreenProps) {
+export function VoiceScreen({
+  activeScheme,
+  language,
+  onCheckFeatureAccess,
+  onRecordUsage,
+  strings,
+}: VoiceScreenProps) {
   const [question, setQuestion] = useState('');
   const [transcript, setTranscript] = useState(
     `What papers are missing for ${activeScheme.shortName}, and is my bank link ready?`
@@ -27,6 +38,7 @@ export function VoiceScreen({ activeScheme, language }: VoiceScreenProps) {
   const [answer, setAnswer] = useState(
     `Tap a quick question or ask in ${language.label} to get spoken-friendly guidance from the Spring Boot KaamSetu backend.`
   );
+  const [answerSource, setAnswerSource] = useState<string | null>(null);
   const [followUps, setFollowUps] = useState<string[]>([
     `What papers are needed for ${activeScheme.shortName}?`,
     'How do I check if my bank is Aadhaar-seeded for DBT?',
@@ -35,9 +47,29 @@ export function VoiceScreen({ activeScheme, language }: VoiceScreenProps) {
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Reset prompts cleanly when scheme or language switches
+  useEffect(() => {
+    Speech.stop();
+    setSpeaking(false);
+    setError(null);
+    setAnswerSource(null);
+    setTranscript(`What papers are needed for ${activeScheme.shortName}?`);
+    setAnswer(
+      `Tap a quick question or ask in ${language.label} for ${activeScheme.name}.`
+    );
+    setFollowUps([
+      `What papers are needed for ${activeScheme.shortName}?`,
+      `What is the official portal for ${activeScheme.shortName}?`,
+    ]);
+  }, [activeScheme.id, language.code]);
+
   const ask = async (qText: string) => {
     const clean = qText.trim();
     if (!clean || loading) return;
+    if (!onCheckFeatureAccess('voice_query')) {
+      return;
+    }
+
     setError(null);
     setTranscript(clean);
     setLoading(true);
@@ -53,12 +85,14 @@ export function VoiceScreen({ activeScheme, language }: VoiceScreenProps) {
         checklistSummary,
       });
       setAnswer(res.answer);
+      setAnswerSource(res.source ?? null);
       if (res.followUps?.length) {
         setFollowUps(res.followUps);
       }
       if (res.privacyWarning) {
         setError(res.privacyWarning);
       }
+      onRecordUsage('voice_query');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach Spring Boot backend.');
     } finally {
@@ -83,14 +117,30 @@ export function VoiceScreen({ activeScheme, language }: VoiceScreenProps) {
   };
 
   const badgeColors = (status: string) => {
-    if (status === 'ready') return { bg: COLORS.successContainer, fg: COLORS.onSuccessContainer, label: 'Ready' };
-    if (status === 'missing') return { bg: COLORS.errorContainer, fg: COLORS.onErrorContainer, label: 'Missing' };
-    return { bg: COLORS.warningContainer, fg: COLORS.onWarningContainer, label: 'Confirm' };
+    if (status === 'ready') {
+      return {
+        bg: COLORS.successContainer,
+        fg: COLORS.onSuccessContainer,
+        label: strings.voice.statusReady,
+      };
+    }
+    if (status === 'missing') {
+      return {
+        bg: COLORS.errorContainer,
+        fg: COLORS.onErrorContainer,
+        label: strings.voice.statusMissing,
+      };
+    }
+    return {
+      bg: COLORS.warningContainer,
+      fg: COLORS.onWarningContainer,
+      label: strings.voice.statusConfirm,
+    };
   };
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Mic CTA Hero (reproduces Voice_Assistant__Native_.html) */}
+      {/* Mic CTA Hero */}
       <View style={styles.micCard}>
         <TouchableOpacity
           style={styles.micCircle}
@@ -103,17 +153,17 @@ export function VoiceScreen({ activeScheme, language }: VoiceScreenProps) {
             <Ionicons name="mic" size={38} color={COLORS.onPrimary} />
           )}
         </TouchableOpacity>
-        <Text style={styles.micTitle}>Tap mic &amp; ask in {language.native}</Text>
-        <Text style={styles.micSub}>
-          Powered by Spring Boot + Gemini. Never share Aadhaar, bank numbers, or OTPs.
+        <Text style={styles.micTitle}>
+          {strings.voice.tapMicPrefix} {language.native}
         </Text>
+        <Text style={styles.micSub}>{strings.voice.micSub}</Text>
 
         <View style={styles.inputRow}>
           <TextInput
             style={styles.input}
             value={question}
             onChangeText={setQuestion}
-            placeholder={`Ask in ${language.label}...`}
+            placeholder={`${strings.voice.askPlaceholderPrefix} (${language.native})...`}
             placeholderTextColor={COLORS.onSurfaceVariant}
             onSubmitEditing={() => {
               const q = question;
@@ -136,19 +186,29 @@ export function VoiceScreen({ activeScheme, language }: VoiceScreenProps) {
 
       {/* Transcript */}
       <View style={styles.transcriptBox}>
-        <Text style={styles.eyebrow}>YOU ASKED</Text>
+        <Text style={styles.eyebrow}>{strings.voice.youAsked}</Text>
         <Text style={styles.transcriptText}>&ldquo;{transcript}&rdquo;</Text>
       </View>
 
       {/* Spoken Answer + Listen */}
       <View style={styles.answerCard}>
         <View style={styles.rowBetween}>
-          <Text style={styles.answerHeading}>Answer ({activeScheme.shortName})</Text>
+          <Text style={styles.answerHeading}>
+            {strings.voice.answerHeading} ({activeScheme.shortName})
+          </Text>
           <TouchableOpacity style={styles.listenBtn} onPress={toggleSpeak}>
             <Ionicons name={speaking ? 'stop' : 'volume-high'} size={15} color={COLORS.onPrimary} />
-            <Text style={styles.listenText}>{speaking ? 'Stop' : 'Listen'}</Text>
+            <Text style={styles.listenText}>
+              {speaking ? strings.voice.stop : strings.voice.listen}
+            </Text>
           </TouchableOpacity>
         </View>
+        {answerSource === 'vector-db' && (
+          <View style={styles.vectorPill}>
+            <Ionicons name="flash-outline" size={13} color={COLORS.primary} />
+            <Text style={styles.vectorPillText}>{strings.voice.vectorZeroToken}</Text>
+          </View>
+        )}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
         <Text style={styles.answerBody}>{answer}</Text>
 
@@ -172,7 +232,7 @@ export function VoiceScreen({ activeScheme, language }: VoiceScreenProps) {
 
       {/* Quick Chips */}
       <View style={styles.chipsWrap}>
-        <Text style={styles.chipsLabel}>Quick questions</Text>
+        <Text style={styles.chipsLabel}>{strings.voice.quickQuestions}</Text>
         {followUps.map((q) => (
           <TouchableOpacity key={q} style={styles.chip} onPress={() => void ask(q)}>
             <Text style={styles.chipText}>&ldquo;{q}&rdquo;</Text>
@@ -243,8 +303,8 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 10,
   },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  answerHeading: { fontSize: 16, fontWeight: '700', color: COLORS.onSurface },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  answerHeading: { fontSize: 16, fontWeight: '700', color: COLORS.onSurface, flex: 1 },
   listenBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -255,6 +315,17 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
   },
   listenText: { color: COLORS.onPrimary, fontSize: 12, fontWeight: '700' },
+  vectorPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.primaryTint,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+  },
+  vectorPillText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
   errorText: { fontSize: 12, color: COLORS.error, fontWeight: '600' },
   answerBody: { fontSize: 14, lineHeight: 21, color: COLORS.onSurface },
   statusList: { gap: 8, marginTop: 4 },

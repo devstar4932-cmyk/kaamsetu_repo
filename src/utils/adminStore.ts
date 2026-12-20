@@ -65,6 +65,7 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
       gateLiveVoice: typeof d.gateLiveVoice === 'boolean' ? d.gateLiveVoice : true,
       gateOfficialVerify: typeof d.gateOfficialVerify === 'boolean' ? d.gateOfficialVerify : true,
       gatePrintExport: typeof d.gatePrintExport === 'boolean' ? d.gatePrintExport : true,
+      gateDocumentVault: typeof d.gateDocumentVault === 'boolean' ? d.gateDocumentVault : true,
       updatedAtLabel: updatedAt
         ? updatedAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
         : undefined,

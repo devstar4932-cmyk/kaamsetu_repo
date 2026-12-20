@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -13,22 +13,46 @@ import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from '../theme';
 import { verifyOfficialRules, type VerifyOfficialResponse } from '../api/client';
-import type { MobileScheme } from '../data/schemes';
+import { isSafeHttpUrl, type MobileLanguage, type MobileScheme } from '../data/schemes';
+import type { MobileStrings } from '../data/i18n';
+import type { MobileGatedFeature } from '../data/monetization';
 
 interface ReportScreenProps {
   activeScheme: MobileScheme;
-  language: { code: string; label: string; native: string; bcp47: string };
+  language: MobileLanguage;
+  onCheckFeatureAccess: (feature: MobileGatedFeature) => boolean;
+  onRecordUsage: (feature: MobileGatedFeature) => void;
+  strings: MobileStrings;
 }
 
-export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
+export function ReportScreen({
+  activeScheme,
+  language,
+  onCheckFeatureAccess,
+  onRecordUsage,
+  strings,
+}: ReportScreenProps) {
   const [speaking, setSpeaking] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verified, setVerified] = useState<VerifyOfficialResponse | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
 
+  useEffect(() => {
+    Speech.stop();
+    setSpeaking(false);
+    setVerified(null);
+    setVerifyError(null);
+  }, [activeScheme.id]);
+
   const readyItems = activeScheme.checklist.filter((c) => c.status === 'ready');
   const confirmItems = activeScheme.checklist.filter((c) => c.status === 'needs_confirmation');
   const missingItems = activeScheme.checklist.filter((c) => c.status === 'missing');
+
+  const openSafeUrl = (url: string) => {
+    if (isSafeHttpUrl(url)) {
+      void Linking.openURL(url);
+    }
+  };
 
   const handleShare = async () => {
     const lines = [
@@ -58,6 +82,9 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
   };
 
   const handleVerifyOfficial = async () => {
+    if (!onCheckFeatureAccess('official_verify')) {
+      return;
+    }
     setVerifyError(null);
     setVerifying(true);
     try {
@@ -67,6 +94,7 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
         languageName: language.label,
       });
       setVerified(res);
+      onRecordUsage('official_verify');
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : 'Unable to verify rules right now.');
     } finally {
@@ -77,17 +105,19 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Text style={styles.eyebrow}>{activeScheme.stateLabel.toUpperCase()}</Text>
-      <Text style={styles.heading}>Readiness Report</Text>
+      <Text style={styles.heading}>{strings.report.heading}</Text>
       <Text style={styles.sub}>{activeScheme.name}</Text>
 
       <View style={styles.actionsRow}>
         <TouchableOpacity style={styles.primaryBtn} onPress={handleListen}>
           <Ionicons name={speaking ? 'stop' : 'volume-high'} size={16} color={COLORS.onPrimary} />
-          <Text style={styles.primaryBtnText}>{speaking ? 'Stop' : 'Listen'}</Text>
+          <Text style={styles.primaryBtnText}>
+            {speaking ? strings.report.stop : strings.report.listen}
+          </Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.outlineBtn} onPress={() => void handleShare()}>
           <Ionicons name="share-outline" size={16} color={COLORS.primary} />
-          <Text style={styles.outlineBtnText}>Share checklist</Text>
+          <Text style={styles.outlineBtnText}>{strings.report.share}</Text>
         </TouchableOpacity>
       </View>
 
@@ -95,7 +125,7 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
       {readyItems.length > 0 && (
         <View style={styles.groupCard}>
           <Text style={[styles.groupHeader, { color: COLORS.onSuccessContainer }]}>
-            Ready ({readyItems.length})
+            {strings.report.ready} ({readyItems.length})
           </Text>
           {readyItems.map((item) => (
             <View key={item.id} style={styles.itemRow}>
@@ -109,7 +139,7 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
       {confirmItems.length > 0 && (
         <View style={styles.groupCard}>
           <Text style={[styles.groupHeader, { color: COLORS.onWarningContainer }]}>
-            Needs confirmation ({confirmItems.length})
+            {strings.report.needsConfirm} ({confirmItems.length})
           </Text>
           {confirmItems.map((item) => (
             <View key={item.id} style={styles.itemRow}>
@@ -123,7 +153,7 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
       {missingItems.length > 0 && (
         <View style={styles.groupCard}>
           <Text style={[styles.groupHeader, { color: COLORS.onErrorContainer }]}>
-            Missing ({missingItems.length})
+            {strings.report.missing} ({missingItems.length})
           </Text>
           {missingItems.map((item) => (
             <View key={item.id} style={styles.itemRow}>
@@ -136,10 +166,8 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
 
       {/* Live Official Rules Verification via Spring Boot + Google Search Grounding */}
       <View style={styles.verifyCard}>
-        <Text style={styles.verifyTitle}>Verify latest official rules</Text>
-        <Text style={styles.verifySub}>
-          Runs a live grounded search via Spring Boot to confirm recent .gov.in notices.
-        </Text>
+        <Text style={styles.verifyTitle}>{strings.report.verifyTitle}</Text>
+        <Text style={styles.verifySub}>{strings.report.verifySub}</Text>
         <TouchableOpacity
           style={styles.verifyBtn}
           disabled={verifying}
@@ -148,7 +176,7 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
           {verifying ? (
             <ActivityIndicator color={COLORS.onPrimary} size="small" />
           ) : (
-            <Text style={styles.verifyBtnText}>Check official portal updates</Text>
+            <Text style={styles.verifyBtnText}>{strings.report.verifyBtn}</Text>
           )}
         </TouchableOpacity>
         {verifyError ? <Text style={styles.errorText}>{verifyError}</Text> : null}
@@ -159,7 +187,7 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
               <TouchableOpacity
                 key={src.url}
                 style={styles.sourceLink}
-                onPress={() => void Linking.openURL(src.url)}
+                onPress={() => openSafeUrl(src.url)}
               >
                 <Ionicons name="open-outline" size={14} color={COLORS.primary} />
                 <Text style={styles.sourceText} numberOfLines={1}>
@@ -173,9 +201,11 @@ export function ReportScreen({ activeScheme, language }: ReportScreenProps) {
 
       <TouchableOpacity
         style={styles.portalBanner}
-        onPress={() => void Linking.openURL(activeScheme.portalUrl)}
+        onPress={() => openSafeUrl(activeScheme.portalUrl)}
       >
-        <Text style={styles.portalBannerText}>Open official portal ({activeScheme.portalLabel})</Text>
+        <Text style={styles.portalBannerText}>
+          {strings.report.openPortalPrefix} ({activeScheme.portalLabel})
+        </Text>
         <Ionicons name="open-outline" size={16} color={COLORS.primary} />
       </TouchableOpacity>
     </ScrollView>
