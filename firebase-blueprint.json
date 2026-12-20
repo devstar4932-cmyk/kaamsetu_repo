@@ -223,6 +223,16 @@
           "type": "array",
           "description": "Up to 30 configurable service-to-plan entitlements allowing admins to enable, disable, add, or move services across Free, Plus, and CSC Partner plans."
         },
+        "emailNotificationsEnabled": { "type": "boolean" },
+        "smsNotificationsEnabled": { "type": "boolean" },
+        "smsOnPlanPurchase": { "type": "boolean" },
+        "requireMobileForPlan": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 240 },
+        "noticeMessage": { "type": "string", "maxLength": 240 },
+        "noticeBadgeText": { "type": "string", "maxLength": 64 },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "supportPhone": { "type": "string", "maxLength": 32 },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -289,6 +299,9 @@
         "voiceQueriesCount": { "type": "integer" },
         "officialChecksCount": { "type": "integer" },
         "sessionsCount": { "type": "integer" },
+        "hasMobile": { "type": "boolean" },
+        "mobileMasked": { "type": "string", "maxLength": 24 },
+        "smsOptIn": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -376,6 +389,58 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "PII-isolated contact record holding registered email, normalized E.164 mobile number, and SMS/Email opt-in preferences (owner + admin readable only).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "mobileNumber": { "type": "string", "maxLength": 20 },
+        "smsOptIn": { "type": "boolean" },
+        "emailOptIn": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "mobileNumber", "smsOptIn", "emailOptIn", "createdAt", "updatedAt"]
+    },
+    "NotificationLog": {
+      "title": "NotificationLog",
+      "description": "Admin-only audit log of targeted or broadcast Email and SMS notification dispatches.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "audience": { "type": "string", "enum": ["single", "multi", "all"] },
+        "channels": { "type": "array", "description": "Channels used (email, sms)." },
+        "recipientCount": { "type": "integer" },
+        "emailSentCount": { "type": "integer" },
+        "smsSentCount": { "type": "integer" },
+        "failedCount": { "type": "integer" },
+        "subject": { "type": "string", "maxLength": 160 },
+        "messagePreview": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "templateKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sentBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sentByEmail": { "type": "string", "maxLength": 160 },
+        "mode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "logId",
+        "audience",
+        "channels",
+        "recipientCount",
+        "emailSentCount",
+        "smsSentCount",
+        "failedCount",
+        "subject",
+        "messagePreview",
+        "templateKey",
+        "sentBy",
+        "sentByEmail",
+        "mode",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -391,6 +456,10 @@
       "schema": { "$ref": "#/entities/SavedDocument" },
       "description": "Subscriber-only private Document Vault storing structured verified documents for reuse across future schemes."
     },
+    "/users/{userId}/private/{contactId}": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "PII-isolated private contact record (document ID: contact) holding registered mobile number, email, and notification opt-in preferences."
+    },
     "/user_analytics/{userId}": {
       "schema": { "$ref": "#/entities/UserAnalyticsProfile" },
       "description": "Non-PII citizen activity summary for Owner Admin analytics dashboard."
@@ -399,9 +468,13 @@
       "schema": { "$ref": "#/entities/BillingLedgerEntry" },
       "description": "Append-only revenue and subscription transaction log."
     },
+    "/notification_logs/{logId}": {
+      "schema": { "$ref": "#/entities/NotificationLog" },
+      "description": "Admin-only audit trail of dispatched Email and SMS broadcasts."
+    },
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/MonetizationConfig" },
-      "description": "Publicly readable, Admin-managed monetization pricing and feature-gate settings (document ID: monetization)."
+      "description": "Publicly readable, Admin-managed monetization pricing, notification channel controls, and app customization settings (document ID: monetization)."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

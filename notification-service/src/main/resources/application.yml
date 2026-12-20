@@ -25,3 +25,11 @@ kaamsetu:
     limits:
       global-per-day: ${NOTIFICATION_MAX_GLOBAL_PER_DAY:500}
       per-recipient-per-day: ${NOTIFICATION_MAX_PER_RECIPIENT_PER_DAY:5}
+    sms:
+      twilio-account-sid: ${TWILIO_ACCOUNT_SID:}
+      twilio-auth-token: ${TWILIO_AUTH_TOKEN:}
+      twilio-from-number: ${TWILIO_FROM_NUMBER:}
+      msg91-auth-key: ${MSG91_AUTH_KEY:}
+      msg91-sender-id: ${MSG91_SENDER_ID:KMSETU}
+      msg91-template-id: ${MSG91_TEMPLATE_ID:}
+

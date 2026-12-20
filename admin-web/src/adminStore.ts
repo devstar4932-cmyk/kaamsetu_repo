@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -11,6 +12,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
+import { apiUrl } from './api';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   DEFAULT_MONETIZATION_CONFIG,
@@ -21,12 +23,15 @@ import {
   getPlanPriceInr,
   normalizePlanServices,
   normalizeSubscriptionForMonth,
+  type AdminTeamMember,
   type BillingCycle,
   type BillingLedgerRecord,
   type MonetizationConfig,
+  type NotificationLogRecord,
   type PaymentMode,
   type PlanId,
   type UserAnalyticsRecord,
+  type UserContactSummary,
   type UserSubscriptionState,
 } from './monetization';
 
@@ -67,6 +72,21 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
         : 5,
       ...legacyGates,
       planServices: normalizePlanServices(d.planServices, legacyGates),
+      emailNotificationsEnabled:
+        typeof d.emailNotificationsEnabled === 'boolean' ? d.emailNotificationsEnabled : true,
+      smsNotificationsEnabled:
+        typeof d.smsNotificationsEnabled === 'boolean' ? d.smsNotificationsEnabled : true,
+      smsOnPlanPurchase: typeof d.smsOnPlanPurchase === 'boolean' ? d.smsOnPlanPurchase : true,
+      requireMobileForPlan:
+        typeof d.requireMobileForPlan === 'boolean' ? d.requireMobileForPlan : false,
+      maintenanceMode: typeof d.maintenanceMode === 'boolean' ? d.maintenanceMode : false,
+      maintenanceMessage:
+        typeof d.maintenanceMessage === 'string' ? d.maintenanceMessage.slice(0, 240) : '',
+      noticeMessage: typeof d.noticeMessage === 'string' ? d.noticeMessage.slice(0, 240) : '',
+      noticeBadgeText:
+        typeof d.noticeBadgeText === 'string' ? d.noticeBadgeText.slice(0, 64) : '',
+      supportEmail: typeof d.supportEmail === 'string' ? d.supportEmail.slice(0, 160) : '',
+      supportPhone: typeof d.supportPhone === 'string' ? d.supportPhone.slice(0, 32) : '',
       updatedAtLabel: updatedAt
         ? updatedAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
         : undefined,
@@ -107,6 +127,20 @@ export async function saveMonetizationConfig(config: MonetizationConfig): Promis
     gatePrintExport: derivedGates.gatePrintExport,
     gateDocumentVault: derivedGates.gateDocumentVault,
     planServices: normalizedServices,
+    emailNotificationsEnabled:
+      typeof config.emailNotificationsEnabled === 'boolean' ? config.emailNotificationsEnabled : true,
+    smsNotificationsEnabled:
+      typeof config.smsNotificationsEnabled === 'boolean' ? config.smsNotificationsEnabled : true,
+    smsOnPlanPurchase:
+      typeof config.smsOnPlanPurchase === 'boolean' ? config.smsOnPlanPurchase : true,
+    requireMobileForPlan:
+      typeof config.requireMobileForPlan === 'boolean' ? config.requireMobileForPlan : false,
+    maintenanceMode: Boolean(config.maintenanceMode),
+    maintenanceMessage: String(config.maintenanceMessage || '').trim().slice(0, 240),
+    noticeMessage: String(config.noticeMessage || '').trim().slice(0, 240),
+    noticeBadgeText: String(config.noticeBadgeText || '').trim().slice(0, 64),
+    supportEmail: String(config.supportEmail || '').trim().slice(0, 160),
+    supportPhone: String(config.supportPhone || '').trim().slice(0, 32),
     updatedBy: user.uid,
     updatedAt: serverTimestamp(),
   };
@@ -237,6 +271,9 @@ export async function loadAdminAnalyticsData(): Promise<{
       voiceQueriesCount: Number(d.voiceQueriesCount) || 0,
       officialChecksCount: Number(d.officialChecksCount) || 0,
       sessionsCount: Number(d.sessionsCount) || 0,
+      hasMobile: typeof d.hasMobile === 'boolean' ? d.hasMobile : undefined,
+      mobileMasked: typeof d.mobileMasked === 'string' ? d.mobileMasked : undefined,
+      smsOptIn: typeof d.smsOptIn === 'boolean' ? d.smsOptIn : undefined,
       updatedAtIso: updatedAt ? updatedAt.toISOString() : undefined,
     });
   });
@@ -501,4 +538,315 @@ export async function loadPerUserSubcollectionsForExport(userIds: string[]): Pro
 
   return { subscriptions, sessions, savedDocuments };
 }
+
+export async function loadUsersPrivateContacts(
+  userIds: string[]
+): Promise<Map<string, UserContactSummary>> {
+  const adminUser = auth.currentUser;
+  if (!adminUser || !adminUser.emailVerified) {
+    return new Map();
+  }
+  const map = new Map<string, UserContactSummary>();
+  const boundedIds = userIds.filter((id) => /^[a-zA-Z0-9_-]{1,128}$/.test(id)).slice(0, 200);
+  const CONCURRENCY = 5;
+
+  for (let i = 0; i < boundedIds.length; i += CONCURRENCY) {
+    const batch = boundedIds.slice(i, i + CONCURRENCY);
+    const results = await Promise.allSettled(
+      batch.map(async (uid) => {
+        const snap = await getDoc(doc(db, 'users', uid, 'private', 'contact'));
+        if (!snap.exists()) return null;
+        const d = snap.data();
+        return {
+          uid,
+          email: typeof d.email === 'string' ? d.email : '',
+          mobileNumber: typeof d.mobileNumber === 'string' ? d.mobileNumber : '',
+          smsOptIn: typeof d.smsOptIn === 'boolean' ? d.smsOptIn : true,
+          emailOptIn: typeof d.emailOptIn === 'boolean' ? d.emailOptIn : true,
+        } satisfies UserContactSummary;
+      })
+    );
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value) {
+        map.set(r.value.uid, r.value);
+      }
+    }
+  }
+  return map;
+}
+
+export async function loadNotificationLogs(): Promise<NotificationLogRecord[]> {
+  const adminUser = auth.currentUser;
+  if (!adminUser || !adminUser.emailVerified) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'notification_logs'), orderBy('createdAt', 'desc'), limit(40))
+    );
+    const logs: NotificationLogRecord[] = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      const createdAt = d.createdAt?.toDate ? d.createdAt.toDate() : null;
+      logs.push({
+        logId: String(d.logId || docSnap.id),
+        audience: d.audience === 'single' || d.audience === 'multi' ? d.audience : 'all',
+        channels: Array.isArray(d.channels)
+          ? d.channels.filter((c): c is 'email' | 'sms' => c === 'email' || c === 'sms')
+          : ['email'],
+        recipientCount: Number(d.recipientCount) || 0,
+        emailSentCount: Number(d.emailSentCount) || 0,
+        smsSentCount: Number(d.smsSentCount) || 0,
+        failedCount: Number(d.failedCount) || 0,
+        subject: String(d.subject || ''),
+        messagePreview: String(d.messagePreview || ''),
+        templateKey: String(d.templateKey || 'custom'),
+        sentBy: String(d.sentBy || ''),
+        sentByEmail: String(d.sentByEmail || ''),
+        mode: String(d.mode || 'sandbox'),
+        createdAtIso: createdAt ? createdAt.toISOString() : undefined,
+      });
+    });
+    return logs;
+  } catch {
+    return [];
+  }
+}
+
+export interface NotificationBackendStatus {
+  emailProvider: string;
+  emailMicroservice: string;
+  emailConfigured: boolean;
+  smsProvider: string;
+  smsConfigured: boolean;
+  limits: {
+    maxPerRecipientPerDay: number;
+    maxGlobalPerDay: number;
+    globalSentToday: number;
+  };
+}
+
+export async function fetchNotificationBackendStatus(): Promise<NotificationBackendStatus | null> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return null;
+  try {
+    const idToken = await user.getIdToken();
+    const res = await fetch(apiUrl('/api/admin/notifications/status'), {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+    if (!res.ok) return null;
+    const d = (await res.json()) as Record<string, unknown>;
+    const limits =
+      d.limits && typeof d.limits === 'object' ? (d.limits as Record<string, unknown>) : {};
+    return {
+      emailProvider: String(d.emailProvider || 'log-only'),
+      emailMicroservice: String(d.emailMicroservice || 'not-configured'),
+      emailConfigured: Boolean(d.emailConfigured),
+      smsProvider: String(d.smsProvider || 'log-only'),
+      smsConfigured: Boolean(d.smsConfigured),
+      limits: {
+        maxPerRecipientPerDay: Number(limits.maxPerRecipientPerDay) || 5,
+        maxGlobalPerDay: Number(limits.maxGlobalPerDay) || 500,
+        globalSentToday: Number(limits.globalSentToday) || 0,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function dispatchAdminNotifications(params: {
+  audience: 'single' | 'multi' | 'all';
+  channels: Array<'email' | 'sms'>;
+  subject: string;
+  message: string;
+  templateKey: string;
+  recipients: Array<{
+    uid: string;
+    displayLabel: string;
+    email?: string;
+    mobileNumber?: string;
+    smsOptIn?: boolean;
+    emailOptIn?: boolean;
+    planId?: string;
+  }>;
+}): Promise<{
+  logRecord: NotificationLogRecord;
+  emailMode: string;
+  smsMode: string;
+  results: Array<{ uid: string; emailStatus?: string; smsStatus?: string }>;
+}> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Owner admin sign-in required.');
+  }
+  const idToken = await user.getIdToken();
+  const res = await fetch(apiUrl('/api/admin/notifications/send'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      audience: params.audience,
+      channels: params.channels,
+      subject: params.subject,
+      message: params.message,
+      templateKey: params.templateKey,
+      recipients: params.recipients,
+    }),
+  });
+
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(
+      String(body.message || body.error || `Notification dispatch failed (${res.status}).`)
+    );
+  }
+
+  const logId = `nlog_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const safeChannels: Array<'email' | 'sms'> = params.channels.length
+    ? params.channels.slice(0, 2)
+    : ['email'];
+  const recipientCount = Math.max(
+    0,
+    Math.min(500, Math.round(Number(body.recipientCount) || params.recipients.length))
+  );
+  const emailSentCount = Math.max(0, Math.min(500, Math.round(Number(body.emailSentCount) || 0)));
+  const smsSentCount = Math.max(0, Math.min(500, Math.round(Number(body.smsSentCount) || 0)));
+  const failedCount = Math.max(0, Math.min(500, Math.round(Number(body.failedCount) || 0)));
+  const mode = String(body.mode || 'sandbox').slice(0, 32) || 'sandbox';
+  const subject = String(params.subject || '').trim().slice(0, 160);
+  const messagePreview =
+    String(params.message || '').trim().replace(/\s+/g, ' ').slice(0, 240) ||
+    'Notification dispatched';
+  const templateKey =
+    String(params.templateKey || 'custom').trim().slice(0, 64) || 'custom';
+  const sentByEmail = String(user.email || OWNER_ADMIN_EMAIL).slice(0, 160);
+
+  try {
+    await setDoc(doc(db, 'notification_logs', logId), {
+      logId,
+      audience: params.audience,
+      channels: safeChannels,
+      recipientCount,
+      emailSentCount,
+      smsSentCount,
+      failedCount,
+      subject,
+      messagePreview,
+      templateKey,
+      sentBy: user.uid,
+      sentByEmail,
+      mode,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `notification_logs/${logId}`);
+  }
+
+  return {
+    logRecord: {
+      logId,
+      audience: params.audience,
+      channels: safeChannels,
+      recipientCount,
+      emailSentCount,
+      smsSentCount,
+      failedCount,
+      subject,
+      messagePreview,
+      templateKey,
+      sentBy: user.uid,
+      sentByEmail,
+      mode,
+      createdAtIso: new Date().toISOString(),
+    },
+    emailMode: String(body.emailMode || 'log-only'),
+    smsMode: String(body.smsMode || 'log-only'),
+    results: Array.isArray(body.results)
+      ? (body.results as Array<{ uid: string; emailStatus?: string; smsStatus?: string }>)
+      : [],
+  };
+}
+
+export async function loadAdminsAllowlist(): Promise<AdminTeamMember[]> {
+  const adminUser = auth.currentUser;
+  if (!adminUser || !adminUser.emailVerified) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'admins'), limit(50)));
+    const items: AdminTeamMember[] = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      const createdAt = d.createdAt?.toDate ? d.createdAt.toDate() : null;
+      items.push({
+        uid: String(d.uid || docSnap.id),
+        email: String(d.email || ''),
+        role: d.role === 'owner' ? 'owner' : 'admin',
+        addedBy: String(d.addedBy || ''),
+        createdAtIso: createdAt ? createdAt.toISOString() : undefined,
+      });
+    });
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+export async function addCoAdmin(params: {
+  uid: string;
+  email: string;
+  role?: 'owner' | 'admin';
+}): Promise<AdminTeamMember> {
+  const adminUser = auth.currentUser;
+  if (!adminUser || !adminUser.emailVerified) {
+    throw new Error('Owner admin sign-in required.');
+  }
+  const uid = params.uid.trim();
+  const email = params.email.trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) {
+    throw new Error('Enter a valid Firebase UID (letters, numbers, underscore, or hyphen).');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 160) {
+    throw new Error('Enter a valid co-admin email address.');
+  }
+  const role: 'owner' | 'admin' = params.role === 'owner' ? 'owner' : 'admin';
+  const path = `admins/${uid}`;
+  try {
+    await setDoc(doc(db, 'admins', uid), {
+      uid,
+      email,
+      role,
+      addedBy: adminUser.uid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+  return {
+    uid,
+    email,
+    role,
+    addedBy: adminUser.uid,
+    createdAtIso: new Date().toISOString(),
+  };
+}
+
+export async function removeCoAdmin(uid: string): Promise<void> {
+  const adminUser = auth.currentUser;
+  if (!adminUser || !adminUser.emailVerified) {
+    throw new Error('Owner admin sign-in required.');
+  }
+  const path = `admins/${uid}`;
+  try {
+    await deleteDoc(doc(db, 'admins', uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 

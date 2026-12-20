@@ -14,7 +14,9 @@ public enum NotificationType {
   QUOTA_ALERT(false, 1, Duration.ofDays(30)),
   READINESS_REPORT(false, 3, Duration.ofHours(24)),
   SCHEME_SYNC_DIGEST(false, 2, Duration.ofHours(24)),
-  ADMIN_PLAN_GRANT(true, 3, Duration.ofHours(24));
+  ADMIN_PLAN_GRANT(true, 3, Duration.ofHours(24)),
+  ADMIN_BROADCAST(false, 10, Duration.ofHours(24)),
+  SMS_NOTIFICATION(true, 10, Duration.ofHours(24));
 
   private final boolean transactional;
   private final int maxPerRecipientInWindow;

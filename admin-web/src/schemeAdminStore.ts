@@ -8,7 +8,6 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
   writeBatch,
   type DocumentData,
 } from 'firebase/firestore';
@@ -137,7 +136,7 @@ function buildFirestoreSchemePayload(
 }
 
 export async function loadSchemesFromFirestore(): Promise<SchemeDefinition[]> {
-  const q = query(collection(db, 'schemes'), where('isPublished', '==', true), limit(150));
+  const q = query(collection(db, 'schemes'), limit(200));
   let snap;
   try {
     snap = await getDocs(q);
@@ -162,6 +161,7 @@ export async function loadSchemesFromFirestore(): Promise<SchemeDefinition[]> {
         portalLabel: String(data.portalLabel || 'myscheme.gov.in'),
         verifiedDate: String(data.verifiedDate || 'Synced'),
         rulesStatus: data.rulesStatus === 'check_official' ? 'check_official' : 'ready',
+        isPublished: typeof data.isPublished === 'boolean' ? data.isPublished : true,
         benefitLine: String(data.benefitLine || ''),
         documentHint: String(data.documentHint || ''),
         questions: Array.isArray(data.questions) ? data.questions : [],
@@ -178,6 +178,26 @@ export async function loadSchemesFromFirestore(): Promise<SchemeDefinition[]> {
     }
   });
   return loaded;
+}
+
+export async function toggleSchemePublishedStatus(
+  schemeId: string,
+  isPublished: boolean
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Owner Admin sign-in required.');
+  }
+  const safeId = normalizeSchemeId(schemeId);
+  const path = `schemes/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'schemes', safeId), {
+      isPublished: Boolean(isPublished),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 export async function loadSyncMetadata(): Promise<SyncMetaRecord | null> {

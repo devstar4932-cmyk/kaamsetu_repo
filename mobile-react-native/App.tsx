@@ -253,8 +253,22 @@ export default function App() {
 
       {/* Independent AI Assistant Notice Bar */}
       <View style={styles.noticeBar}>
-        <Text style={styles.noticeText}>{strings.noticeText}</Text>
+        <Text style={styles.noticeText}>
+          {monetizationConfig.noticeMessage && monetizationConfig.noticeMessage.trim()
+            ? monetizationConfig.noticeMessage.trim()
+            : strings.noticeText}
+        </Text>
       </View>
+
+      {monetizationConfig.maintenanceMode ? (
+        <View style={styles.maintenanceBar}>
+          <Text style={styles.maintenanceText}>
+            {monetizationConfig.maintenanceMessage && monetizationConfig.maintenanceMessage.trim()
+              ? monetizationConfig.maintenanceMessage.trim()
+              : 'Scheduled platform maintenance is underway. Core checklists remain available.'}
+          </Text>
+        </View>
+      ) : null}
 
       {/* Active Screen */}
       <View style={styles.body}>
@@ -422,6 +436,14 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   noticeText: { fontSize: 11, color: COLORS.onSurfaceVariant, lineHeight: 15 },
+  maintenanceBar: {
+    backgroundColor: COLORS.warningContainer,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.outlineVariant,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+  },
+  maintenanceText: { fontSize: 11, fontWeight: '600', color: COLORS.onWarningContainer },
   body: { flex: 1, backgroundColor: COLORS.surface },
   tabBar: {
     flexDirection: 'row',

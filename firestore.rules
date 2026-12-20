@@ -358,6 +358,16 @@ service cloud.firestore {
           'gatePrintExport',
           'gateDocumentVault',
           'planServices',
+          'emailNotificationsEnabled',
+          'smsNotificationsEnabled',
+          'smsOnPlanPurchase',
+          'requireMobileForPlan',
+          'maintenanceMode',
+          'maintenanceMessage',
+          'noticeMessage',
+          'noticeBadgeText',
+          'supportEmail',
+          'supportPhone',
           'updatedBy',
           'updatedAt'
         ])
@@ -389,6 +399,16 @@ service cloud.firestore {
           && data.planServices.size() <= 30
           && (data.planServices.size() == 0 || data.planServices[0] is map)
         ))
+        && (!('emailNotificationsEnabled' in data) || data.emailNotificationsEnabled is bool)
+        && (!('smsNotificationsEnabled' in data) || data.smsNotificationsEnabled is bool)
+        && (!('smsOnPlanPurchase' in data) || data.smsOnPlanPurchase is bool)
+        && (!('requireMobileForPlan' in data) || data.requireMobileForPlan is bool)
+        && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
+        && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 240))
+        && (!('noticeMessage' in data) || (data.noticeMessage is string && data.noticeMessage.size() <= 240))
+        && (!('noticeBadgeText' in data) || (data.noticeBadgeText is string && data.noticeBadgeText.size() <= 64))
+        && (!('supportEmail' in data) || (data.supportEmail is string && data.supportEmail.size() <= 160))
+        && (!('supportPhone' in data) || (data.supportPhone is string && data.supportPhone.size() <= 32))
         && data.updatedBy is string
         && data.updatedBy.size() >= 1
         && data.updatedBy.size() <= 128
@@ -488,6 +508,9 @@ service cloud.firestore {
           'voiceQueriesCount',
           'officialChecksCount',
           'sessionsCount',
+          'hasMobile',
+          'mobileMasked',
+          'smsOptIn',
           'createdAt',
           'updatedAt'
         ])
@@ -525,6 +548,9 @@ service cloud.firestore {
         && data.sessionsCount is int
         && data.sessionsCount >= 0
         && data.sessionsCount <= 10000
+        && (!('hasMobile' in data) || data.hasMobile is bool)
+        && (!('mobileMasked' in data) || (data.mobileMasked is string && data.mobileMasked.size() <= 24))
+        && (!('smsOptIn' in data) || data.smsOptIn is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -750,6 +776,16 @@ service cloud.firestore {
           'gatePrintExport',
           'gateDocumentVault',
           'planServices',
+          'emailNotificationsEnabled',
+          'smsNotificationsEnabled',
+          'smsOnPlanPurchase',
+          'requireMobileForPlan',
+          'maintenanceMode',
+          'maintenanceMessage',
+          'noticeMessage',
+          'noticeBadgeText',
+          'supportEmail',
+          'supportPhone',
           'updatedBy',
           'updatedAt'
         ]);
@@ -909,6 +945,9 @@ service cloud.firestore {
               'voiceQueriesCount',
               'officialChecksCount',
               'sessionsCount',
+              'hasMobile',
+              'mobileMasked',
+              'smsOptIn',
               'updatedAt'
             ])
           )
@@ -1087,6 +1126,183 @@ service cloud.firestore {
         && isValidId(docId)
         && (userId == request.auth.uid || isAdmin())
         && existing().ownerId == userId;
+    }
+
+    // Validation Blueprint synced with firebase-blueprint.json (UserPrivateContact)
+    function isValidPrivateContact(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'email',
+          'mobileNumber',
+          'smsOptIn',
+          'emailOptIn',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'email',
+          'mobileNumber',
+          'smsOptIn',
+          'emailOptIn',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.email is string
+        && data.email.size() <= 160
+        && (data.email.size() == 0 || data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'))
+        && data.mobileNumber is string
+        && data.mobileNumber.size() <= 20
+        && (data.mobileNumber.size() == 0 || data.mobileNumber.matches('^\\+[1-9][0-9]{7,15}$'))
+        && data.smsOptIn is bool
+        && data.emailOptIn is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 11. PII-Isolated User Contact Record (Registered Mobile & Email; owner + admin only)
+    match /users/{userId}/private/{contactId} {
+      allow get: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(contactId)
+        && contactId == 'contact'
+        && (userId == request.auth.uid || isAdmin())
+        && (resource == null || existing().ownerId == userId);
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(contactId)
+        && contactId == 'contact'
+        && isValidPrivateContact(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (userId == request.auth.uid || isAdmin());
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(contactId)
+        && contactId == 'contact'
+        && isValidPrivateContact(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (userId == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email',
+          'mobileNumber',
+          'smsOptIn',
+          'emailOptIn',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(contactId)
+        && contactId == 'contact'
+        && (userId == request.auth.uid || isAdmin())
+        && existing().ownerId == userId;
+    }
+
+    // Validation Blueprint synced with firebase-blueprint.json (NotificationLog)
+    function isValidNotificationLog(data, logId) {
+      return data.keys().hasAll([
+          'logId',
+          'audience',
+          'channels',
+          'recipientCount',
+          'emailSentCount',
+          'smsSentCount',
+          'failedCount',
+          'subject',
+          'messagePreview',
+          'templateKey',
+          'sentBy',
+          'sentByEmail',
+          'mode',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'logId',
+          'audience',
+          'channels',
+          'recipientCount',
+          'emailSentCount',
+          'smsSentCount',
+          'failedCount',
+          'subject',
+          'messagePreview',
+          'templateKey',
+          'sentBy',
+          'sentByEmail',
+          'mode',
+          'createdAt'
+        ])
+        && data.logId is string
+        && data.logId.size() >= 4
+        && data.logId.size() <= 128
+        && data.logId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.logId == logId
+        && data.audience is string
+        && data.audience.size() <= 16
+        && data.audience in ['single', 'multi', 'all']
+        && data.channels is list
+        && data.channels.size() >= 1
+        && data.channels.size() <= 2
+        && data.channels[0] is string
+        && data.recipientCount is int
+        && data.recipientCount >= 0
+        && data.recipientCount <= 500
+        && data.emailSentCount is int
+        && data.emailSentCount >= 0
+        && data.emailSentCount <= 500
+        && data.smsSentCount is int
+        && data.smsSentCount >= 0
+        && data.smsSentCount <= 500
+        && data.failedCount is int
+        && data.failedCount >= 0
+        && data.failedCount <= 500
+        && data.subject is string
+        && data.subject.size() <= 160
+        && data.messagePreview is string
+        && data.messagePreview.size() >= 1
+        && data.messagePreview.size() <= 240
+        && data.templateKey is string
+        && data.templateKey.size() >= 1
+        && data.templateKey.size() <= 64
+        && data.sentBy is string
+        && data.sentBy.size() >= 1
+        && data.sentBy.size() <= 128
+        && data.sentBy.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.sentBy == request.auth.uid
+        && data.sentByEmail is string
+        && data.sentByEmail.size() <= 160
+        && data.mode is string
+        && data.mode.size() >= 1
+        && data.mode.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    // 12. Admin-Only Notification Dispatch Audit Logs
+    match /notification_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidNotificationLog(incoming(), logId)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if false;
     }
   }
 }

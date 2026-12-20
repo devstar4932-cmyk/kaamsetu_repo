@@ -35,6 +35,16 @@ export interface MobileMonetizationConfig {
   gatePrintExport: boolean;
   gateDocumentVault: boolean;
   planServices?: MobilePlanServiceDefinition[];
+  emailNotificationsEnabled?: boolean;
+  smsNotificationsEnabled?: boolean;
+  smsOnPlanPurchase?: boolean;
+  requireMobileForPlan?: boolean;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
+  noticeMessage?: string;
+  noticeBadgeText?: string;
+  supportEmail?: string;
+  supportPhone?: string;
   source?: string;
 }
 
@@ -137,6 +147,16 @@ export const DEFAULT_MOBILE_MONETIZATION_CONFIG: MobileMonetizationConfig = {
   gatePrintExport: true,
   gateDocumentVault: true,
   planServices: DEFAULT_MOBILE_PLAN_SERVICES.map((s) => ({ ...s, plans: [...s.plans] })),
+  emailNotificationsEnabled: true,
+  smsNotificationsEnabled: true,
+  smsOnPlanPurchase: true,
+  requireMobileForPlan: false,
+  maintenanceMode: false,
+  maintenanceMessage: '',
+  noticeMessage: '',
+  noticeBadgeText: '',
+  supportEmail: '',
+  supportPhone: '',
   source: 'default',
 };
 
@@ -339,6 +359,11 @@ export function normalizeMonetizationConfig(
     return svc ? !svc.plans.includes('free') : fallback;
   };
 
+  const str = (key: string, maxLen: number): string => {
+    const v = raw[key];
+    return typeof v === 'string' ? v.trim().slice(0, maxLen) : '';
+  };
+
   return {
     plusPriceInr: num('plusPriceInr', DEFAULT_MOBILE_MONETIZATION_CONFIG.plusPriceInr),
     plusYearlyInr: num('plusYearlyInr', DEFAULT_MOBILE_MONETIZATION_CONFIG.plusYearlyInr),
@@ -352,8 +377,69 @@ export function normalizeMonetizationConfig(
     gatePrintExport: isGated('print_export', legacyGates.gatePrintExport),
     gateDocumentVault: isGated('document_vault', legacyGates.gateDocumentVault),
     planServices,
+    emailNotificationsEnabled: bool('emailNotificationsEnabled', true),
+    smsNotificationsEnabled: bool('smsNotificationsEnabled', true),
+    smsOnPlanPurchase: bool('smsOnPlanPurchase', true),
+    requireMobileForPlan: bool('requireMobileForPlan', false),
+    maintenanceMode: bool('maintenanceMode', false),
+    maintenanceMessage: str('maintenanceMessage', 240),
+    noticeMessage: str('noticeMessage', 240),
+    noticeBadgeText: str('noticeBadgeText', 64),
+    supportEmail: str('supportEmail', 160),
+    supportPhone: str('supportPhone', 32),
     source: typeof raw.source === 'string' ? raw.source : 'default',
   };
+}
+
+export function normalizeMobilePhoneNumber(raw: string): {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const cleaned = String(raw || '').trim().replace(/[\s\-().]+/g, '');
+  if (!cleaned) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Enter a 10-digit Indian mobile number (or +91XXXXXXXXXX).',
+    };
+  }
+  let candidate = cleaned;
+  if (/^00/.test(candidate)) candidate = '+' + candidate.slice(2);
+  else if (/^0[6-9][0-9]{9}$/.test(candidate)) candidate = '+91' + candidate.slice(1);
+  else if (/^[6-9][0-9]{9}$/.test(candidate)) candidate = '+91' + candidate;
+  else if (/^91[6-9][0-9]{9}$/.test(candidate)) candidate = '+' + candidate;
+
+  if (candidate.startsWith('+91')) {
+    const national = candidate.slice(3);
+    if (!/^[6-9][0-9]{9}$/.test(national)) {
+      return {
+        valid: false,
+        normalized: '',
+        error: 'Indian mobile numbers must be 10 digits starting with 6, 7, 8, or 9.',
+      };
+    }
+    return { valid: true, normalized: `+91${national}` };
+  }
+  if (!/^\+[1-9][0-9]{7,15}$/.test(candidate)) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Enter a valid mobile number in 10-digit or +<country><number> format.',
+    };
+  }
+  return { valid: true, normalized: candidate };
+}
+
+export function maskMobilePhoneNumber(raw: string): string {
+  const res = normalizeMobilePhoneNumber(raw);
+  const value = res.valid ? res.normalized : String(raw || '').trim();
+  if (!value) return '';
+  if (value.startsWith('+91') && value.length >= 13) {
+    return `+91 ******${value.slice(-4)}`;
+  }
+  if (value.length <= 4) return '****';
+  return `${value.slice(0, 3)}****${value.slice(-4)}`;
 }
 
 export function getMobilePlanPriceInr(

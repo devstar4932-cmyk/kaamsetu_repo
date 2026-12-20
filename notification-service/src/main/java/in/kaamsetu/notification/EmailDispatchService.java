@@ -141,7 +141,10 @@ public class EmailDispatchService {
             null,
             null,
             null,
-            payload.transactionId());
+            payload.transactionId(),
+            null,
+            null,
+            null);
     sendNotificationAsync(NotificationType.PLAN_ACTIVATED, req);
   }
 
@@ -188,6 +191,14 @@ public class EmailDispatchService {
               req.addedCount() == null ? 0 : Math.max(0, req.addedCount()),
               req.totalSchemes() == null ? 0 : Math.max(0, req.totalSchemes()),
               sanitizeText(req.summaryText(), "Automated midnight catalog sync completed.", 800),
+              nowIst);
+          case ADMIN_BROADCAST, SMS_NOTIFICATION -> buildAdminBroadcastContent(
+              safeName,
+              sanitizeHeader(req.customSubject(), "KaamSetu Official Update"),
+              sanitizeText(
+                  req.customMessage() != null ? req.customMessage() : req.summaryText(),
+                  "Important update from KaamSetu.",
+                  1500),
               nowIst);
         };
 
@@ -364,6 +375,21 @@ public class EmailDispatchService {
             + "\nTotal Catalog Schemes: " + totalSchemes
             + "\nCompleted On: " + timeIst + "\n\n" + summaryText;
     return new EmailContent(subject, html, text);
+  }
+
+  private EmailContent buildAdminBroadcastContent(
+      String name, String subject, String messageBody, String timeIst) {
+    String cleanSubject = sanitizeHeader(subject, "KaamSetu Official Update");
+    String rows = tableRow("Sent On", timeIst, false);
+    String html =
+        wrapHtmlCard(
+            "KaamSetu · Official Update",
+            cleanSubject,
+            "Namaste " + name + ", " + messageBody,
+            rows);
+    String text =
+        "Namaste " + name + ",\n\n" + messageBody + "\n\nSent On: " + timeIst + "\n\n— KaamSetu Team";
+    return new EmailContent(cleanSubject, html, text);
   }
 
   private static String tableRow(String label, String value, boolean emphasize) {

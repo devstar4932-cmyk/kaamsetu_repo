@@ -10,6 +10,8 @@ export interface PaymentGatewayConfig {
   merchantName: string;
   webhookConfigured: boolean;
   emailMicroservice: string;
+  smsProvider?: string;
+  smsConfigured?: boolean;
 }
 
 export interface CreatedPaymentOrder {
@@ -32,6 +34,8 @@ export interface VerifiedPaymentResult {
   amountInr: number;
   paymentMode: 'razorpay' | 'test_upi' | 'test_card';
   emailQueued: boolean;
+  smsQueued?: boolean;
+  smsProvider?: string;
 }
 
 export interface RazorpaySuccessPayload {
@@ -58,6 +62,8 @@ export const DEFAULT_PAYMENT_GATEWAY_CONFIG: PaymentGatewayConfig = {
   merchantName: 'KaamSetu',
   webhookConfigured: false,
   emailMicroservice: 'not-configured',
+  smsProvider: 'log-only',
+  smsConfigured: false,
 };
 
 export function normalizePaymentGatewayConfig(raw: unknown): PaymentGatewayConfig {
@@ -81,6 +87,11 @@ export function normalizePaymentGatewayConfig(raw: unknown): PaymentGatewayConfi
       typeof obj.emailMicroservice === 'string' && obj.emailMicroservice.trim()
         ? obj.emailMicroservice.trim()
         : 'not-configured',
+    smsProvider:
+      typeof obj.smsProvider === 'string' && obj.smsProvider.trim()
+        ? obj.smsProvider.trim()
+        : 'log-only',
+    smsConfigured: Boolean(obj.smsConfigured),
   };
 }
 
@@ -130,6 +141,8 @@ export async function verifyPaymentOrder(params: {
   paymentMode: 'razorpay' | 'test_upi' | 'test_card';
   userEmail?: string;
   userName?: string;
+  userPhone?: string;
+  smsOptIn?: boolean;
 }): Promise<VerifiedPaymentResult> {
   const resp = await fetch(apiUrl('/api/payments/verify'), {
     method: 'POST',

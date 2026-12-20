@@ -75,6 +75,8 @@ export interface MobilePaymentGatewayConfig {
   merchantName: string;
   webhookConfigured: boolean;
   emailMicroservice: string;
+  smsProvider?: string;
+  smsConfigured?: boolean;
 }
 
 export interface MobilePaymentOrder {
@@ -97,6 +99,8 @@ export interface MobileVerifiedPayment {
   amountInr: number;
   paymentMode: 'razorpay' | 'test_upi' | 'test_card';
   emailQueued: boolean;
+  smsQueued?: boolean;
+  smsProvider?: string;
 }
 
 async function getJson<T>(path: string): Promise<T> {
@@ -262,6 +266,8 @@ export async function fetchPaymentGatewayConfig(): Promise<MobilePaymentGatewayC
       merchantName: String(data.merchantName || 'KaamSetu'),
       webhookConfigured: Boolean(data.webhookConfigured),
       emailMicroservice: String(data.emailMicroservice || 'not-configured'),
+      smsProvider: String(data.smsProvider || 'log-only'),
+      smsConfigured: Boolean(data.smsConfigured),
     };
   } catch {
     return {
@@ -273,6 +279,8 @@ export async function fetchPaymentGatewayConfig(): Promise<MobilePaymentGatewayC
       merchantName: 'KaamSetu',
       webhookConfigured: false,
       emailMicroservice: 'not-configured',
+      smsProvider: 'log-only',
+      smsConfigured: false,
     };
   }
 }
@@ -297,6 +305,8 @@ export function verifyPaymentOrder(params: {
   paymentMode: 'razorpay' | 'test_upi' | 'test_card';
   userEmail?: string;
   userName?: string;
+  userPhone?: string;
+  smsOptIn?: boolean;
 }): Promise<MobileVerifiedPayment> {
   return postJson<MobileVerifiedPayment>('/api/payments/verify', params);
 }

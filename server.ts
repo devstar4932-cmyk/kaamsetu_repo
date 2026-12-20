@@ -9,6 +9,13 @@ import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { KaamSetuVectorDb, type VectorSchemeInput } from './vectorDb.ts';
 import { DEFAULT_PLAN_SERVICES } from './src/utils/monetization.ts';
+import { isValidEmailAddress, normalizeMobileNumber } from './src/utils/contactValidation.ts';
+import {
+  dispatchEmailNotification,
+  dispatchSmsNotification,
+  getNotificationProviderStatus,
+  verifyAdminFirebaseToken,
+} from './serverNotifications.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -250,6 +257,16 @@ async function startServer() {
       gateOfficialVerify: true,
       gatePrintExport: true,
       gateDocumentVault: true,
+      emailNotificationsEnabled: true,
+      smsNotificationsEnabled: true,
+      smsOnPlanPurchase: true,
+      requireMobileForPlan: true,
+      maintenanceMode: false,
+      maintenanceMessage: '',
+      noticeMessage: '',
+      noticeBadgeText: '',
+      supportEmail: '',
+      supportPhone: '',
       planServices: DEFAULT_PLAN_SERVICES,
       source: 'default',
     });
@@ -257,6 +274,7 @@ async function startServer() {
 
   // Preview-only fallback when running without Spring Boot (:8080) in AI Studio sandbox
   app.get('/api/payments/config', (_req: Request, res: Response) => {
+    const notifyStatus = getNotificationProviderStatus();
     res.json({
       gateway: 'razorpay',
       liveMode: false,
@@ -265,14 +283,12 @@ async function startServer() {
       currency: 'INR',
       merchantName: 'KaamSetu',
       webhookConfigured: false,
-      emailMicroservice: 'not-configured',
-      notificationLimits: {
-        maxGlobalPerDay: 500,
-        maxPerRecipientPerDay: 5,
-        globalSentToday: 0,
-        globalRemainingToday: 500,
-        suppressedToday: 0,
-      },
+      emailMicroservice: notifyStatus.emailProvider,
+      emailProvider: notifyStatus.emailProvider,
+      smsProvider: notifyStatus.smsProvider,
+      emailConfigured: notifyStatus.emailConfigured,
+      smsConfigured: notifyStatus.smsConfigured,
+      notificationLimits: notifyStatus.limits,
     });
   });
 
@@ -301,7 +317,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/payments/verify', (req: Request, res: Response) => {
+  app.post('/api/payments/verify', async (req: Request, res: Response) => {
     const planId = req.body?.planId === 'csc_partner' ? 'csc_partner' : 'plus';
     const billingCycle = req.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
     const orderId = typeof req.body?.orderId === 'string' ? req.body.orderId : '';
@@ -318,21 +334,224 @@ async function startServer() {
           ? 399
           : 49;
     const paymentMode = req.body?.paymentMode === 'test_card' ? 'test_card' : 'test_upi';
+    const txId = `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+    const userEmail = typeof req.body?.userEmail === 'string' ? req.body.userEmail.trim() : '';
+    const userName = typeof req.body?.userName === 'string' ? req.body.userName.trim() : 'KaamSetu Citizen';
+    const rawPhone = typeof req.body?.userPhone === 'string' ? req.body.userPhone.trim() : '';
+    const smsOptIn = req.body?.smsOptIn !== false;
+    const planName = planId === 'csc_partner' ? 'CSC / Jan Seva Partner' : 'KaamSetu Plus';
+
+    let emailQueued = false;
+    if (isValidEmailAddress(userEmail)) {
+      const emailRes = await dispatchEmailNotification({
+        toEmail: userEmail,
+        recipientName: userName,
+        subject: `Your ${planName} plan is active — Receipt #${txId}`,
+        message: `Your ${planName} (${billingCycle}) plan is now active on KaamSetu for INR ${amountInr} (Tx ID: ${txId}). All included scheme tools are ready to use.`,
+      });
+      emailQueued = emailRes.ok;
+    }
+
+    let smsQueued = false;
+    let smsProvider = getNotificationProviderStatus().smsProvider;
+    if (rawPhone && smsOptIn) {
+      const phoneCheck = normalizeMobileNumber(rawPhone);
+      if (phoneCheck.valid) {
+        const smsRes = await dispatchSmsNotification({
+          toPhone: phoneCheck.normalized,
+          message: `KaamSetu: Your ${planName} (${billingCycle}) plan is now active (INR ${amountInr}, Ref ${txId}). Thank you!`,
+        });
+        smsQueued = smsRes.ok;
+        smsProvider = (smsRes.provider as typeof smsProvider) || smsProvider;
+      }
+    }
+
     res.json({
       verified: true,
       mode: 'sandbox',
-      txId: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      txId,
       orderId,
       planId,
       billingCycle,
       amountInr,
       paymentMode,
-      emailQueued: false,
+      emailQueued,
+      smsQueued,
+      smsProvider,
     });
   });
 
-  app.post('/api/notifications/:kind', (_req: Request, res: Response) => {
-    res.json({ queued: false, service: 'not-configured' });
+  app.get('/api/admin/notifications/status', async (req: Request, res: Response) => {
+    try {
+      await verifyAdminFirebaseToken(req.headers.authorization);
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'Owner Admin authentication required.',
+      });
+      return;
+    }
+    res.json(getNotificationProviderStatus());
+  });
+
+  app.post('/api/admin/notifications/send', async (req: Request, res: Response) => {
+    try {
+      await verifyAdminFirebaseToken(req.headers.authorization);
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'Owner Admin authentication required.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      audience?: string;
+      channels?: unknown;
+      subject?: string;
+      message?: string;
+      recipients?: Array<{
+        uid?: string;
+        displayLabel?: string;
+        email?: string;
+        mobileNumber?: string;
+        smsOptIn?: boolean;
+      }>;
+    };
+
+    const channels = Array.isArray(body.channels)
+      ? Array.from(
+          new Set(body.channels.filter((c): c is 'email' | 'sms' => c === 'email' || c === 'sms'))
+        )
+      : [];
+    if (channels.length === 0) {
+      res.status(400).json({ error: 'Select at least one notification channel (Email or SMS).' });
+      return;
+    }
+
+    const cleanSubject = String(body.subject || '').trim().slice(0, 160);
+    const cleanMessage = String(body.message || '').trim().slice(0, 1500);
+    if (!cleanMessage || cleanMessage.length < 3) {
+      res.status(400).json({ error: 'Enter a notification message (at least 3 characters).' });
+      return;
+    }
+    if (channels.includes('email') && cleanSubject.length < 2) {
+      res.status(400).json({ error: 'Enter an Email subject line (at least 2 characters).' });
+      return;
+    }
+
+    const rawRecipients = Array.isArray(body.recipients) ? body.recipients.slice(0, 250) : [];
+    if (rawRecipients.length === 0) {
+      res.status(400).json({ error: 'Select at least one recipient.' });
+      return;
+    }
+
+    let emailSent = 0;
+    let smsSent = 0;
+    let skipped = 0;
+    let failed = 0;
+    const providerStatus = getNotificationProviderStatus();
+    const deliveryMode =
+      (channels.includes('email') && providerStatus.emailConfigured) ||
+      (channels.includes('sms') && providerStatus.smsConfigured)
+        ? 'live'
+        : 'log-only';
+
+    const results: Array<{
+      uid: string;
+      emailStatus?: string;
+      smsStatus?: string;
+      error?: string;
+    }> = [];
+
+    for (const r of rawRecipients) {
+      const uid = String(r?.uid || 'unknown').slice(0, 128);
+      const displayName = String(r?.displayLabel || 'KaamSetu Citizen').slice(0, 80);
+      const email = String(r?.email || '').trim();
+      const phone = String(r?.mobileNumber || '').trim();
+      const rowRes: { uid: string; emailStatus?: string; smsStatus?: string; error?: string } = { uid };
+
+      if (channels.includes('email')) {
+        if (!isValidEmailAddress(email)) {
+          rowRes.emailStatus = 'skipped_no_email';
+          skipped += 1;
+        } else {
+          const emailRes = await dispatchEmailNotification({
+            toEmail: email,
+            recipientName: displayName,
+            subject: cleanSubject,
+            message: cleanMessage,
+          });
+          if (emailRes.ok) {
+            rowRes.emailStatus = emailRes.provider;
+            emailSent += 1;
+          } else {
+            rowRes.emailStatus = 'failed';
+            rowRes.error = emailRes.error;
+            failed += 1;
+          }
+        }
+      }
+
+      if (channels.includes('sms')) {
+        if (!phone) {
+          rowRes.smsStatus = 'skipped_no_phone';
+          skipped += 1;
+        } else if (r?.smsOptIn === false) {
+          rowRes.smsStatus = 'skipped_opted_out';
+          skipped += 1;
+        } else {
+          const smsRes = await dispatchSmsNotification({
+            toPhone: phone,
+            message: cleanMessage,
+          });
+          if (smsRes.ok) {
+            rowRes.smsStatus = smsRes.provider;
+            smsSent += 1;
+          } else {
+            rowRes.smsStatus = 'failed';
+            rowRes.error = rowRes.error ? `${rowRes.error}; ${smsRes.error}` : smsRes.error;
+            failed += 1;
+          }
+        }
+      }
+
+      results.push(rowRes);
+    }
+
+    res.json({
+      ok: true,
+      mode: deliveryMode,
+      emailProvider: providerStatus.emailProvider,
+      smsProvider: providerStatus.smsProvider,
+      recipientCount: rawRecipients.length,
+      emailSent,
+      smsSent,
+      skipped,
+      failed,
+      results: results.slice(0, 50),
+      limits: getNotificationProviderStatus().limits,
+    });
+  });
+
+  app.post('/api/notifications/:kind', async (req: Request, res: Response) => {
+    const kind = req.params.kind;
+    if (kind === 'plan-sms' || kind === 'sms') {
+      const phone = typeof req.body?.mobileNumber === 'string' ? req.body.mobileNumber : '';
+      const message = typeof req.body?.message === 'string' ? req.body.message : '';
+      if (!phone || !message) {
+        res.status(400).json({ error: 'mobileNumber and message are required.' });
+        return;
+      }
+      const result = await dispatchSmsNotification({ toPhone: phone, message });
+      res.status(result.ok ? 200 : 400).json({
+        queued: result.ok,
+        service: result.provider,
+        error: result.error,
+      });
+      return;
+    }
+    const status = getNotificationProviderStatus();
+    res.json({ queued: false, service: status.emailProvider });
   });
 
   // Backend Scheme Catalog API (all 43 Central + 28 States + 8 UTs schemes served from server)

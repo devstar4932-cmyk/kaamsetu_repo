@@ -42,6 +42,12 @@ import {
   upsertUserAnalyticsProfile,
 } from './utils/adminStore';
 import {
+  EMPTY_USER_CONTACT,
+  loadUserPrivateContact,
+  saveUserPrivateContact,
+  type UserPrivateContact,
+} from './utils/contactStore';
+import {
   DEFAULT_MONETIZATION_CONFIG,
   canUseFeature,
   isPaidPlan,
@@ -91,6 +97,7 @@ export default function App() {
   const [paywallReason, setPaywallReason] = useState<string | null>(null);
   const [savedDocs, setSavedDocs] = useState<SavedDocumentRecord[]>([]);
   const [vaultLoading, setVaultLoading] = useState(false);
+  const [userContact, setUserContact] = useState<UserPrivateContact>(EMPTY_USER_CONTACT);
 
   const [currentView, setCurrentView] = useState<AppView>(() => {
     try {
@@ -173,6 +180,7 @@ export default function App() {
       if (!user) {
         setSubscription(loadGuestSubscription());
         setSavedDocs([]);
+        setUserContact(EMPTY_USER_CONTACT);
         return;
       }
 
@@ -180,6 +188,14 @@ export default function App() {
         void loadUserSubscription(user.uid)
           .then((sub) => setSubscription(sub))
           .catch(() => setSubscription(loadGuestSubscription()));
+        void loadUserPrivateContact(user.uid)
+          .then((c) => setUserContact(c))
+          .catch(() =>
+            setUserContact({
+              ...EMPTY_USER_CONTACT,
+              email: user.email ? String(user.email) : '',
+            })
+          );
         setVaultLoading(true);
         void loadSavedDocumentsFromVault(user.uid)
           .then((docs) => setSavedDocs(docs))
@@ -456,6 +472,34 @@ export default function App() {
     });
     setSubscription(next);
   }, [authUser, subscription, language, activeScheme]);
+
+  const handleSaveContact = useCallback(
+    async (params: { mobileNumber: string; smsOptIn: boolean; emailOptIn?: boolean }) => {
+      if (!authUser?.emailVerified) {
+        throw new Error('Please sign in with Google first.');
+      }
+      const saved = await saveUserPrivateContact({
+        uid: authUser.uid,
+        email: authUser.email || undefined,
+        mobileNumber: params.mobileNumber,
+        smsOptIn: params.smsOptIn,
+        emailOptIn: params.emailOptIn,
+        analyticsContext: {
+          planId: subscription.planId,
+          language,
+          lastSchemeId: activeScheme?.id || 'pm_kisan',
+          lastSchemeName: activeScheme?.name || 'PM-KISAN Samman Nidhi',
+          docScansCount: subscription.docScansUsed,
+          voiceQueriesCount: subscription.voiceQueriesUsed,
+          officialChecksCount: subscription.officialChecksUsed,
+          sessionsCount: Math.max(1, Object.keys(answersByScheme).length),
+        },
+      });
+      setUserContact(saved);
+      return saved;
+    },
+    [authUser, subscription, language, activeScheme, answersByScheme]
+  );
 
   const handleSelectScheme = useCallback((schemeId: string) => {
     setActiveSchemeId(schemeId);
@@ -759,7 +803,29 @@ export default function App() {
         onStartNewCheck={handleStartNewCheck}
       />
 
-      <NoticeBar message={noticeCopy.message} badgeText={noticeCopy.badge} />
+      <NoticeBar
+        message={
+          monetizationConfig.noticeMessage && monetizationConfig.noticeMessage.trim()
+            ? monetizationConfig.noticeMessage.trim()
+            : noticeCopy.message
+        }
+        badgeText={
+          monetizationConfig.noticeBadgeText && monetizationConfig.noticeBadgeText.trim()
+            ? monetizationConfig.noticeBadgeText.trim()
+            : noticeCopy.badge
+        }
+      />
+
+      {monetizationConfig.maintenanceMode && (
+        <div
+          role="status"
+          className="bg-warning-container/85 border-b border-outline-variant px-4 py-2 text-xs font-medium text-on-warning-container text-center no-print"
+        >
+          {monetizationConfig.maintenanceMessage && monetizationConfig.maintenanceMessage.trim()
+            ? monetizationConfig.maintenanceMessage.trim()
+            : 'Scheduled platform maintenance is currently underway. Core scheme checklists remain available.'}
+        </div>
+      )}
 
       {authError && (
         <div
@@ -912,8 +978,10 @@ export default function App() {
           userId={authUser?.uid}
           userEmail={authUser?.email || undefined}
           userName={authUser?.displayName || undefined}
+          userContact={userContact}
           highlightFeature={paywallReason}
           onSignIn={handleSignIn}
+          onSaveContact={handleSaveContact}
           onActivatePlan={handleActivatePlan}
           onDowngradeToFree={handleDowngradeToFree}
           onNavigate={navigate}
@@ -922,9 +990,14 @@ export default function App() {
 
       <footer className="border-t border-outline-variant bg-surface-lowest mt-8 no-print">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-on-surface-variant">
-          <span>
-            {p.footerText}
-          </span>
+          <div className="flex flex-col gap-0.5">
+            <span>{p.footerText}</span>
+            {(monetizationConfig.supportEmail || monetizationConfig.supportPhone) && (
+              <span className="font-mono text-[11px] text-on-surface-variant">
+                Support: {[monetizationConfig.supportEmail, monetizationConfig.supportPhone].filter(Boolean).join(' · ')}
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"

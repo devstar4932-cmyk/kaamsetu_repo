@@ -19,6 +19,7 @@ export interface SchemeDefinition {
   portalLabel: string;
   verifiedDate: string;
   rulesStatus: 'ready' | 'check_official';
+  isPublished?: boolean;
   benefitLine: string;
   documentHint: string;
   questions: Array<Record<string, unknown>>;

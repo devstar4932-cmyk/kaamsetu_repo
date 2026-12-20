@@ -3,6 +3,7 @@ package in.kaamsetu.controller;
 import in.kaamsetu.service.NotificationClientService;
 import in.kaamsetu.service.PaymentService;
 import in.kaamsetu.service.RedisCacheService;
+import in.kaamsetu.service.SchemeCatalogService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -21,14 +22,17 @@ public class PaymentController {
   private final PaymentService paymentService;
   private final NotificationClientService notificationClientService;
   private final RedisCacheService redisCacheService;
+  private final SchemeCatalogService schemeCatalogService;
 
   public PaymentController(
       PaymentService paymentService,
       NotificationClientService notificationClientService,
-      RedisCacheService redisCacheService) {
+      RedisCacheService redisCacheService,
+      SchemeCatalogService schemeCatalogService) {
     this.paymentService = paymentService;
     this.notificationClientService = notificationClientService;
     this.redisCacheService = redisCacheService;
+    this.schemeCatalogService = schemeCatalogService;
   }
 
   @GetMapping("/payments/config")
@@ -59,7 +63,9 @@ public class PaymentController {
       String billingCycle,
       String paymentMode,
       String userEmail,
-      String userName) {}
+      String userName,
+      String userPhone,
+      Boolean smsOptIn) {}
 
   @PostMapping("/payments/verify")
   public Map<String, Object> verifyPayment(
@@ -77,7 +83,9 @@ public class PaymentController {
         body.billingCycle(),
         body.paymentMode(),
         body.userEmail(),
-        body.userName());
+        body.userName(),
+        body.userPhone(),
+        body.smsOptIn());
   }
 
   @PostMapping("/payments/webhook")
@@ -190,6 +198,133 @@ public class PaymentController {
         notificationClientService.notifyAdminPlanGrantAsync(
             body.toEmail(), body.customerName(), body.planId(), body.billingCycle());
     return Map.of("queued", queued, "service", notificationClientService.status());
+  }
+
+  public record PlanSmsRequest(String mobileNumber, String message) {}
+
+  @PostMapping("/notifications/plan-sms")
+  public Map<String, Object> notifyPlanSms(
+      HttpServletRequest request, @RequestBody PlanSmsRequest body) {
+    if (body == null || body.mobileNumber() == null || body.mobileNumber().isBlank()
+        || body.message() == null || body.message().isBlank()) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "mobileNumber and message are required.");
+    }
+    enforceRateLimit(request, "notify_sms", 8, 3600);
+    boolean queued =
+        notificationClientService.notifySmsAsync(body.mobileNumber(), body.message(), null);
+    return Map.of(
+        "queued", queued,
+        "service", notificationClientService.smsProviderStatus());
+  }
+
+  public record AdminRecipient(
+      String uid, String displayLabel, String email, String mobileNumber, Boolean smsOptIn) {}
+
+  public record AdminBroadcastRequest(
+      String audience,
+      java.util.List<String> channels,
+      String subject,
+      String message,
+      java.util.List<AdminRecipient> recipients) {}
+
+  @GetMapping("/admin/notifications/status")
+  public Map<String, Object> adminNotificationsStatus(
+      @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    requireVerifiedAdmin(authHeader);
+    Map<String, Object> cfg = paymentService.getPublicConfig();
+    Map<String, Object> out = new java.util.LinkedHashMap<>();
+    out.put("emailProvider", cfg.getOrDefault("emailProvider", "log-only"));
+    out.put("smsProvider", cfg.getOrDefault("smsProvider", "log-only"));
+    out.put("emailConfigured", Boolean.TRUE.equals(cfg.get("emailConfigured")));
+    out.put("smsConfigured", Boolean.TRUE.equals(cfg.get("smsConfigured")));
+    out.put("limits", cfg.getOrDefault("notificationLimits", Map.of()));
+    return out;
+  }
+
+  @PostMapping("/admin/notifications/send")
+  public Map<String, Object> sendAdminBroadcast(
+      HttpServletRequest request,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestBody AdminBroadcastRequest body) {
+    requireVerifiedAdmin(authHeader);
+    enforceRateLimit(request, "admin_notify", 30, 3600);
+
+    if (body == null || body.channels() == null || body.channels().isEmpty()) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Select at least one notification channel.");
+    }
+    boolean sendEmail = body.channels().contains("email");
+    boolean sendSms = body.channels().contains("sms");
+    if (!sendEmail && !sendSms) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Select Email or SMS channel.");
+    }
+    String cleanMessage = body.message() == null ? "" : body.message().trim();
+    if (cleanMessage.length() < 3) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Enter a notification message (at least 3 characters).");
+    }
+    String cleanSubject = body.subject() == null ? "" : body.subject().trim();
+    if (sendEmail && cleanSubject.length() < 2) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Enter an Email subject line.");
+    }
+    if (body.recipients() == null || body.recipients().isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select at least one recipient.");
+    }
+
+    int maxRecipients = Math.min(250, body.recipients().size());
+    int emailSent = 0;
+    int smsSent = 0;
+    int skipped = 0;
+    for (int i = 0; i < maxRecipients; i++) {
+      AdminRecipient r = body.recipients().get(i);
+      if (r == null) continue;
+      if (sendEmail) {
+        if (r.email() != null && r.email().contains("@")) {
+          if (notificationClientService.notifyAdminBroadcastEmailAsync(
+              r.email(), r.displayLabel(), cleanSubject, cleanMessage)) {
+            emailSent++;
+          } else {
+            skipped++;
+          }
+        } else {
+          skipped++;
+        }
+      }
+      if (sendSms) {
+        if (r.mobileNumber() != null && !r.mobileNumber().isBlank() && !Boolean.FALSE.equals(r.smsOptIn())) {
+          if (notificationClientService.notifySmsAsync(r.mobileNumber(), cleanMessage, null)) {
+            smsSent++;
+          } else {
+            skipped++;
+          }
+        } else {
+          skipped++;
+        }
+      }
+    }
+
+    Map<String, Object> out = new java.util.LinkedHashMap<>();
+    out.put("ok", true);
+    out.put("mode", notificationClientService.isConfigured() ? "live" : "log-only");
+    out.put("emailProvider", notificationClientService.status());
+    out.put("smsProvider", notificationClientService.smsProviderStatus());
+    out.put("recipientCount", maxRecipients);
+    out.put("emailSent", emailSent);
+    out.put("smsSent", smsSent);
+    out.put("skipped", skipped);
+    out.put("failed", 0);
+    out.put("limits", notificationClientService.fetchLimitsSummary());
+    return out;
+  }
+
+  private void requireVerifiedAdmin(String authHeader) {
+    if (!schemeCatalogService.verifyAdminBearerToken(authHeader)) {
+      throw new ResponseStatusException(
+          HttpStatus.UNAUTHORIZED, "Owner Admin verification failed.");
+    }
   }
 
   private void enforceRateLimit(

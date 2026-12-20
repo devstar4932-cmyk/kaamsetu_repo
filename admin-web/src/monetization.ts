@@ -23,6 +23,16 @@ export interface MonetizationConfig {
   gatePrintExport: boolean;
   gateDocumentVault: boolean;
   planServices?: PlanServiceDefinition[];
+  emailNotificationsEnabled?: boolean;
+  smsNotificationsEnabled?: boolean;
+  smsOnPlanPurchase?: boolean;
+  requireMobileForPlan?: boolean;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
+  noticeMessage?: string;
+  noticeBadgeText?: string;
+  supportEmail?: string;
+  supportPhone?: string;
   updatedAtLabel?: string;
 }
 
@@ -49,7 +59,43 @@ export interface UserAnalyticsRecord {
   voiceQueriesCount: number;
   officialChecksCount: number;
   sessionsCount: number;
+  hasMobile?: boolean;
+  mobileMasked?: string;
+  smsOptIn?: boolean;
   updatedAtIso?: string;
+}
+
+export interface UserContactSummary {
+  uid: string;
+  email: string;
+  mobileNumber: string;
+  smsOptIn: boolean;
+  emailOptIn: boolean;
+}
+
+export interface NotificationLogRecord {
+  logId: string;
+  audience: 'single' | 'multi' | 'all';
+  channels: Array<'email' | 'sms'>;
+  recipientCount: number;
+  emailSentCount: number;
+  smsSentCount: number;
+  failedCount: number;
+  subject: string;
+  messagePreview: string;
+  templateKey: string;
+  sentBy: string;
+  sentByEmail: string;
+  mode: string;
+  createdAtIso?: string;
+}
+
+export interface AdminTeamMember {
+  uid: string;
+  email: string;
+  role: 'owner' | 'admin';
+  addedBy: string;
+  createdAtIso?: string;
 }
 
 export interface BillingLedgerRecord {
@@ -163,6 +209,16 @@ export const DEFAULT_MONETIZATION_CONFIG: MonetizationConfig = {
   gatePrintExport: true,
   gateDocumentVault: true,
   planServices: DEFAULT_PLAN_SERVICES.map((s) => ({ ...s, plans: [...s.plans] })),
+  emailNotificationsEnabled: true,
+  smsNotificationsEnabled: true,
+  smsOnPlanPurchase: true,
+  requireMobileForPlan: false,
+  maintenanceMode: false,
+  maintenanceMessage: '',
+  noticeMessage: '',
+  noticeBadgeText: '',
+  supportEmail: '',
+  supportPhone: '',
 };
 
 const VALID_PLAN_IDS: ReadonlySet<string> = new Set(['free', 'plus', 'csc_partner']);

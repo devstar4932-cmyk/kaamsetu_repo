@@ -83,7 +83,13 @@ public class PaymentService {
     out.put("currency", "INR");
     out.put("merchantName", merchantName);
     out.put("webhookConfigured", !razorpayWebhookSecret.isEmpty());
-    out.put("emailMicroservice", notificationClientService.status());
+    String emailStatus = notificationClientService.status();
+    String smsStatus = notificationClientService.smsProviderStatus();
+    out.put("emailMicroservice", emailStatus);
+    out.put("emailProvider", emailStatus);
+    out.put("smsProvider", smsStatus);
+    out.put("emailConfigured", "connected".equals(emailStatus));
+    out.put("smsConfigured", !"log-only".equals(smsStatus));
     out.put("notificationLimits", notificationClientService.fetchLimitsSummary());
     return out;
   }
@@ -209,7 +215,9 @@ public class PaymentService {
       String billingCycle,
       String requestedPaymentMode,
       String userEmail,
-      String userName) {
+      String userName,
+      String userPhone,
+      Boolean smsOptIn) {
     String normPlan = normalizePlanId(planId);
     String normCycle = normalizeCycle(billingCycle);
     int amountInr = resolveAuthoritativePriceInr(normPlan, normCycle);
@@ -268,6 +276,22 @@ public class PaymentService {
             finalTxId,
             orderId);
 
+    boolean smsQueued = false;
+    if (userPhone != null && !userPhone.isBlank() && !Boolean.FALSE.equals(smsOptIn)) {
+      String planName = "csc_partner".equals(normPlan) ? "CSC / Jan Seva Partner" : "KaamSetu Plus";
+      String smsText =
+          "KaamSetu: Your "
+              + planName
+              + " ("
+              + normCycle
+              + ") plan is now active (INR "
+              + amountInr
+              + ", Ref "
+              + finalTxId
+              + "). Thank you!";
+      smsQueued = notificationClientService.notifySmsAsync(userPhone, smsText, finalTxId);
+    }
+
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("verified", true);
     result.put("mode", live ? "razorpay" : "sandbox");
@@ -278,6 +302,8 @@ public class PaymentService {
     result.put("amountInr", amountInr);
     result.put("paymentMode", finalPaymentMode);
     result.put("emailQueued", emailQueued);
+    result.put("smsQueued", smsQueued);
+    result.put("smsProvider", notificationClientService.smsProviderStatus());
     return result;
   }
 

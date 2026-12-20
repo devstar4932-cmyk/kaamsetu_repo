@@ -18,14 +18,17 @@ import org.springframework.web.server.ResponseStatusException;
 public class NotificationController {
 
   private final EmailDispatchService emailDispatchService;
+  private final SmsDispatchService smsDispatchService;
   private final NotificationRateLimiter rateLimiter;
   private final String internalSecret;
 
   public NotificationController(
       EmailDispatchService emailDispatchService,
+      SmsDispatchService smsDispatchService,
       NotificationRateLimiter rateLimiter,
       @Value("${kaamsetu.notification.internal-secret:}") String internalSecret) {
     this.emailDispatchService = emailDispatchService;
+    this.smsDispatchService = smsDispatchService;
     this.rateLimiter = rateLimiter;
     this.internalSecret = internalSecret == null ? "" : internalSecret.trim();
   }
@@ -36,6 +39,7 @@ public class NotificationController {
     out.put("ok", true);
     out.put("service", "kaamsetu-notification-service");
     out.put("provider", emailDispatchService.providerMode());
+    out.put("smsProvider", smsDispatchService.providerMode());
     out.put("authProtected", !internalSecret.isEmpty());
     out.put("limits", rateLimiter.getSummary());
     return out;
@@ -46,6 +50,47 @@ public class NotificationController {
       @RequestHeader(value = "X-Internal-Secret", required = false) String providedSecret) {
     requireInternalAuth(providedSecret);
     return rateLimiter.getSummary();
+  }
+
+  public record SmsRequest(String toPhone, String message, String dedupeKey) {}
+
+  @PostMapping("/internal/notifications/sms")
+  public ResponseEntity<Map<String, Object>> queueSmsNotification(
+      @RequestHeader(value = "X-Internal-Secret", required = false) String providedSecret,
+      @RequestBody SmsRequest payload) {
+    requireInternalAuth(providedSecret);
+    if (payload == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "SMS payload is required.");
+    }
+    String normalized = smsDispatchService.normalizeMobileNumber(payload.toPhone());
+    if (normalized.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid mobile number is required.");
+    }
+    String msg = payload.message() == null ? "" : payload.message().trim();
+    if (msg.length() < 3) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "SMS message is required.");
+    }
+
+    NotificationRateLimiter.LimitDecision decision =
+        rateLimiter.tryAcquire(NotificationType.SMS_NOTIFICATION, normalized, payload.dedupeKey());
+    if (!decision.allowed()) {
+      Map<String, Object> suppressed = new LinkedHashMap<>();
+      suppressed.put("queued", false);
+      suppressed.put("suppressed", true);
+      suppressed.put("reason", decision.reason());
+      suppressed.put("remainingRecipientToday", decision.remainingRecipientToday());
+      suppressed.put("remainingGlobalToday", decision.remainingGlobalToday());
+      return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(suppressed);
+    }
+
+    smsDispatchService.sendSmsAsync(normalized, msg);
+    Map<String, Object> accepted = new LinkedHashMap<>();
+    accepted.put("queued", true);
+    accepted.put("suppressed", false);
+    accepted.put("provider", smsDispatchService.providerMode());
+    accepted.put("remainingRecipientToday", decision.remainingRecipientToday());
+    accepted.put("remainingGlobalToday", decision.remainingGlobalToday());
+    return ResponseEntity.accepted().body(accepted);
   }
 
   @PostMapping("/internal/notifications/send")

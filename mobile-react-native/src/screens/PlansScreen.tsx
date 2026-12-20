@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -13,6 +14,7 @@ import { COLORS, RADII } from '../theme';
 import {
   getMobilePlanPriceInr,
   getMobileServicesForPlan,
+  normalizeMobilePhoneNumber,
   type MobileBillingCycle,
   type MobileMonetizationConfig,
   type MobilePaymentMode,
@@ -51,6 +53,8 @@ export function PlansScreen({
   const [cycle, setCycle] = useState<MobileBillingCycle>(subscription.billingCycle);
   const [gatewayCfg, setGatewayCfg] = useState<MobilePaymentGatewayConfig | null>(null);
   const [receiptEmail, setReceiptEmail] = useState('');
+  const [mobilePhone, setMobilePhone] = useState('');
+  const [smsOptIn, setSmsOptIn] = useState(true);
   const [sandboxMethod, setSandboxMethod] = useState<'test_upi' | 'test_card'>('test_upi');
   const [processingPlan, setProcessingPlan] = useState<MobilePlanId | null>(null);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
@@ -126,9 +130,29 @@ export function PlansScreen({
       return;
     }
 
+    const rawPhone = mobilePhone.trim();
+    let normalizedPhone = '';
+    if (rawPhone.length > 0) {
+      const check = normalizeMobilePhoneNumber(rawPhone);
+      if (!check.valid) {
+        setPaymentError(check.error || 'Enter a valid 10-digit Indian mobile number (+91).');
+        return;
+      }
+      normalizedPhone = check.normalized;
+    } else if (config.requireMobileForPlan) {
+      setPaymentError('Mobile number (+91 / 10-digit) is required to activate a paid plan.');
+      return;
+    }
+
     setProcessingPlan(planId);
     try {
       const cleanEmail = receiptEmail.trim();
+      const sendSmsWithOrder =
+        Boolean(normalizedPhone) &&
+        smsOptIn &&
+        config.smsNotificationsEnabled !== false &&
+        config.smsOnPlanPurchase !== false;
+
       const order = await createPaymentOrder({
         planId,
         billingCycle: cycle,
@@ -151,6 +175,8 @@ export function PlansScreen({
         billingCycle: cycle,
         paymentMode: methodToUse,
         userEmail: cleanEmail || undefined,
+        userPhone: normalizedPhone || undefined,
+        smsOptIn: sendSmsWithOrder,
       });
 
       if (!verified.verified) {
@@ -162,9 +188,12 @@ export function PlansScreen({
         amountInr: verified.amountInr,
         paymentMode: verified.paymentMode,
       });
+      const notes: string[] = [];
+      if (verified.emailQueued) notes.push('Email receipt queued');
+      if (verified.smsQueued && normalizedPhone) notes.push(`SMS queued for ${normalizedPhone}`);
       setPaymentNotice(
         `Activated ${planId === 'plus' ? 'KaamSetu Plus' : 'CSC Partner'} (₹${verified.amountInr} · Tx ${verified.txId})${
-          verified.emailQueued ? ' · Receipt email queued.' : '.'
+          notes.length > 0 ? ` · ${notes.join(' · ')}.` : '.'
         }`
       );
     } catch (err) {
@@ -212,11 +241,29 @@ export function PlansScreen({
         ))}
       </View>
 
-      {/* Checkout Details synced with Spring Boot Payments + Email Microservice */}
+      {/* Checkout Details synced with Spring Boot Payments + Email + SMS Microservice */}
       <View style={styles.usageCard}>
         <Text style={styles.usageTitle}>
-          Payment &amp; Receipt ({gatewayCfg?.liveMode ? 'Razorpay Live' : 'Sandbox Checkout'})
+          Payment, Mobile &amp; Receipt ({gatewayCfg?.liveMode ? 'Razorpay Live' : 'Sandbox Checkout'})
         </Text>
+        <TextInput
+          style={styles.emailInput}
+          value={mobilePhone}
+          onChangeText={setMobilePhone}
+          keyboardType="phone-pad"
+          placeholder={
+            config.requireMobileForPlan
+              ? 'Mobile Number (+91 / 10 digits) — Required for plans'
+              : 'Optional Mobile Number (+91) for SMS plan alerts'
+          }
+          placeholderTextColor={COLORS.onSurfaceVariant}
+        />
+        {config.smsNotificationsEnabled !== false && (
+          <View style={styles.switchRow}>
+            <Text style={styles.switchLabel}>Send plan activation &amp; renewal SMS</Text>
+            <Switch value={smsOptIn} onValueChange={setSmsOptIn} />
+          </View>
+        )}
         <TextInput
           style={styles.emailInput}
           value={receiptEmail}
@@ -317,6 +364,14 @@ export function PlansScreen({
         );
       })}
 
+      {config.supportEmail || config.supportPhone ? (
+        <View style={styles.usageCard}>
+          <Text style={styles.usageTitle}>Billing &amp; Helpline Support</Text>
+          {config.supportEmail ? <Text style={styles.perkText}>Email: {config.supportEmail}</Text> : null}
+          {config.supportPhone ? <Text style={styles.perkText}>Helpline: {config.supportPhone}</Text> : null}
+        </View>
+      ) : null}
+
       <TouchableOpacity style={styles.backBtn} onPress={onBackHome}>
         <Text style={styles.backBtnText}>{strings.plans.backHome}</Text>
       </TouchableOpacity>
@@ -386,6 +441,13 @@ const styles = StyleSheet.create({
     color: COLORS.onSurface,
     backgroundColor: COLORS.surfaceLow,
   },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  switchLabel: { flex: 1, fontSize: 12, color: COLORS.onSurfaceVariant, fontWeight: '600' },
   methodRow: { flexDirection: 'row', gap: 8 },
   methodChip: {
     flex: 1,

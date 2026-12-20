@@ -15,15 +15,18 @@ import {
   LogIn,
   LogOut,
   Mail,
+  MessageSquare,
   Plus,
   RefreshCw,
   Search,
+  Send,
   Server,
   Shield,
   ShieldCheck,
   Sliders,
   Sparkles,
   Trash2,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import {
@@ -38,12 +41,19 @@ import { apiUrl, getApiBaseUrl, getCitizenAppUrl } from './api';
 import { formatAdminAuthError, type AdminAuthErrorInfo } from './authErrors';
 import { auth, firebaseProjectId, googleProvider } from './firebase';
 import {
+  addCoAdmin,
   adminGrantUserPlan,
   adminUpdateLedgerStatus,
   checkIsOwnerAdmin,
+  fetchNotificationBackendStatus,
   loadAdminAnalyticsData,
+  loadAdminsAllowlist,
   loadMonetizationConfig,
+  loadNotificationLogs,
+  loadUsersPrivateContacts,
+  removeCoAdmin,
   saveMonetizationConfig,
+  type NotificationBackendStatus,
 } from './adminStore';
 import {
   DEFAULT_MONETIZATION_CONFIG,
@@ -52,11 +62,14 @@ import {
   deriveLegacyGatesFromServices,
   normalizePlanServices,
   sanitizeServiceKey,
+  type AdminTeamMember,
   type BillingLedgerRecord,
   type MonetizationConfig,
+  type NotificationLogRecord,
   type PlanId,
   type PlanServiceDefinition,
   type UserAnalyticsRecord,
+  type UserContactSummary,
 } from './monetization';
 import {
   discoverAndSyncScheme,
@@ -64,6 +77,7 @@ import {
   loadSyncMetadata,
   runDeltaMidnightSync,
   seedCatalogIntoFirestore,
+  toggleSchemePublishedStatus,
   type SyncMetaRecord,
 } from './schemeAdminStore';
 import {
@@ -72,9 +86,10 @@ import {
   type SchemeVectorRecord,
 } from './vectorIndex';
 import DbExportSection from './DbExportSection';
+import NotificationsPanel from './NotificationsPanel';
 import { INDIAN_STATES, type GroundedSource, type SchemeDefinition } from './types';
 
-type AdminTab = 'overview' | 'users' | 'catalog' | 'monetization' | 'export';
+type AdminTab = 'overview' | 'users' | 'notifications' | 'catalog' | 'monetization' | 'export';
 
 export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -93,6 +108,14 @@ export default function App() {
     DEFAULT_MONETIZATION_CONFIG
   );
   const [users, setUsers] = useState<UserAnalyticsRecord[]>([]);
+  const [contactsMap, setContactsMap] = useState<Map<string, UserContactSummary>>(() => new Map());
+  const [notificationLogs, setNotificationLogs] = useState<NotificationLogRecord[]>([]);
+  const [notificationStatus, setNotificationStatus] = useState<NotificationBackendStatus | null>(null);
+  const [selectedUserUids, setSelectedUserUids] = useState<string[]>([]);
+  const [adminTeam, setAdminTeam] = useState<AdminTeamMember[]>([]);
+  const [newAdminUid, setNewAdminUid] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [savingAdminTeam, setSavingAdminTeam] = useState(false);
   const [ledger, setLedger] = useState<BillingLedgerRecord[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -102,6 +125,7 @@ export default function App() {
   const [planFilter, setPlanFilter] = useState<'all' | PlanId>('all');
   const [updatingUserUid, setUpdatingUserUid] = useState<string | null>(null);
   const [updatingTxId, setUpdatingTxId] = useState<string | null>(null);
+  const [togglingSchemeId, setTogglingSchemeId] = useState<string | null>(null);
 
   // Catalog sync/discover state
   const [discoverQuery, setDiscoverQuery] = useState('');
@@ -131,6 +155,8 @@ export default function App() {
     liveMode: boolean;
     webhookConfigured: boolean;
     emailMicroservice: string;
+    smsProvider: string;
+    smsConfigured: boolean;
     maxPerRecipientPerDay: number;
     maxGlobalPerDay: number;
     globalSentToday: number;
@@ -140,6 +166,8 @@ export default function App() {
     liveMode: false,
     webhookConfigured: false,
     emailMicroservice: 'not-configured',
+    smsProvider: 'log-only',
+    smsConfigured: false,
     maxPerRecipientPerDay: 5,
     maxGlobalPerDay: 500,
     globalSentToday: 0,
@@ -179,22 +207,40 @@ export default function App() {
     setLoadingData(true);
     setDataError(null);
     try {
-      const [analyticsRes, loadedSchemes, loadedVectors, loadedMeta, loadedConfig, paymentCfg] =
-        await Promise.all([
-          loadAdminAnalyticsData(),
-          loadSchemesFromFirestore(),
-          loadSchemeVectorsFromFirestore().catch(() => new Map<string, SchemeVectorRecord>()),
-          loadSyncMetadata(),
-          loadMonetizationConfig(),
-          fetch(apiUrl('/api/payments/config'))
-            .then(async (res) => (res.ok ? ((await res.json()) as Record<string, unknown>) : null))
-            .catch(() => null),
-        ]);
+      const [
+        analyticsRes,
+        loadedSchemes,
+        loadedVectors,
+        loadedMeta,
+        loadedConfig,
+        paymentCfg,
+        loadedLogs,
+        loadedNotifStatus,
+        loadedTeam,
+      ] = await Promise.all([
+        loadAdminAnalyticsData(),
+        loadSchemesFromFirestore(),
+        loadSchemeVectorsFromFirestore().catch(() => new Map<string, SchemeVectorRecord>()),
+        loadSyncMetadata(),
+        loadMonetizationConfig(),
+        fetch(apiUrl('/api/payments/config'))
+          .then(async (res) => (res.ok ? ((await res.json()) as Record<string, unknown>) : null))
+          .catch(() => null),
+        loadNotificationLogs(),
+        fetchNotificationBackendStatus(),
+        loadAdminsAllowlist(),
+      ]);
       setUsers(analyticsRes.users);
       setLedger(analyticsRes.ledger);
       setSchemes(loadedSchemes);
       setVectorMap(loadedVectors);
       setSyncMeta(loadedMeta);
+      setNotificationLogs(loadedLogs);
+      setNotificationStatus(loadedNotifStatus);
+      setAdminTeam(loadedTeam);
+      void loadUsersPrivateContacts(analyticsRes.users.map((u) => u.ownerId))
+        .then((cMap) => setContactsMap(cMap))
+        .catch(() => {});
       const normalizedConfig: MonetizationConfig = {
         ...loadedConfig,
         planServices: normalizePlanServices(loadedConfig.planServices, loadedConfig),
@@ -211,6 +257,8 @@ export default function App() {
           liveMode: Boolean(paymentCfg.liveMode),
           webhookConfigured: Boolean(paymentCfg.webhookConfigured),
           emailMicroservice: String(paymentCfg.emailMicroservice || 'not-configured'),
+          smsProvider: String(paymentCfg.smsProvider || loadedNotifStatus?.smsProvider || 'log-only'),
+          smsConfigured: Boolean(paymentCfg.smsConfigured ?? loadedNotifStatus?.smsConfigured),
           maxPerRecipientPerDay: Number(limits.maxPerRecipientPerDay) || 5,
           maxGlobalPerDay: Number(limits.maxGlobalPerDay) || 500,
           globalSentToday: Number(limits.globalSentToday) || 0,
@@ -549,12 +597,66 @@ export default function App() {
       setDraftConfig(nextPayload);
       setMonetizationConfig(nextPayload);
       setConfigSavedMsg(
-        'Pricing and service-to-plan entitlements saved to Firestore and applied live across the Citizen App.'
+        'Pricing, service gates, notification toggles, and citizen app controls saved to Firestore and applied live.'
       );
     } catch (err) {
       setDataError(err instanceof Error ? err.message : 'Failed to save monetization settings.');
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleToggleSchemeVisibility = async (scheme: SchemeDefinition) => {
+    const nextPublished = scheme.isPublished === false;
+    setTogglingSchemeId(scheme.id);
+    setCatalogFeedback(null);
+    try {
+      await toggleSchemePublishedStatus(scheme.id, nextPublished);
+      setSchemes((prev) =>
+        prev.map((item) => (item.id === scheme.id ? { ...item, isPublished: nextPublished } : item))
+      );
+      setCatalogFeedback({
+        type: 'success',
+        message: `${scheme.shortName || scheme.name} is now ${nextPublished ? 'Published to Citizen App' : 'Hidden from Citizen App'}.`,
+      });
+    } catch (err) {
+      setCatalogFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to update scheme visibility.',
+      });
+    } finally {
+      setTogglingSchemeId(null);
+    }
+  };
+
+  const handleAddCoAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (savingAdminTeam) return;
+    setSavingAdminTeam(true);
+    setDataError(null);
+    try {
+      const added = await addCoAdmin({
+        uid: newAdminUid,
+        email: newAdminEmail,
+        role: 'admin',
+      });
+      setAdminTeam((prev) => [added, ...prev.filter((m) => m.uid !== added.uid)]);
+      setNewAdminUid('');
+      setNewAdminEmail('');
+    } catch (err) {
+      setDataError(err instanceof Error ? err.message : 'Unable to add co-admin.');
+    } finally {
+      setSavingAdminTeam(false);
+    }
+  };
+
+  const handleRemoveCoAdmin = async (uid: string) => {
+    setDataError(null);
+    try {
+      await removeCoAdmin(uid);
+      setAdminTeam((prev) => prev.filter((m) => m.uid !== uid));
+    } catch (err) {
+      setDataError(err instanceof Error ? err.message : 'Unable to remove co-admin.');
     }
   };
 
@@ -719,8 +821,9 @@ export default function App() {
   const navItems: Array<{ id: AdminTab; label: string; Icon: typeof BarChart3 }> = [
     { id: 'overview', label: 'Analytics & Revenue', Icon: BarChart3 },
     { id: 'users', label: 'Users & Plans', Icon: Users },
+    { id: 'notifications', label: 'Notifications & SMS', Icon: Send },
     { id: 'catalog', label: 'Scheme Catalog & Sync', Icon: Database },
-    { id: 'monetization', label: 'Pricing & Feature Gates', Icon: Sliders },
+    { id: 'monetization', label: 'Pricing & App Controls', Icon: Sliders },
     { id: 'export', label: 'DB Export & Migration', Icon: Download },
   ];
 
@@ -1069,20 +1172,33 @@ export default function App() {
           {/* TAB 2: USERS & SUBSCRIPTIONS */}
           {activeTab === 'users' && (
             <section className="bg-surface-lowest border border-outline-variant rounded-[16px] overflow-hidden flex flex-col">
-              <div className="p-4 sm:p-5 border-b border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="relative flex items-center w-full sm:w-72">
-                  <Search className="w-4 h-4 absolute left-3 text-on-surface-variant" aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                    placeholder="Filter by user, scheme, language..."
-                    aria-label="Filter users"
-                    className="w-full pl-9 pr-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-xs text-on-surface focus:bg-surface-lowest focus:border-primary focus:outline-none"
-                  />
+              <div className="p-4 sm:p-5 border-b border-outline-variant flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative flex items-center w-full sm:w-72">
+                    <Search className="w-4 h-4 absolute left-3 text-on-surface-variant" aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Filter by user, scheme, language..."
+                      aria-label="Filter users"
+                      className="w-full pl-9 pr-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-xs text-on-surface focus:bg-surface-lowest focus:border-primary focus:outline-none"
+                    />
+                  </div>
+
+                  {selectedUserUids.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('notifications')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer whitespace-nowrap"
+                    >
+                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Notify Selected ({selectedUserUids.length})</span>
+                    </button>
+                  )}
                 </div>
 
-                <div className="inline-flex items-center gap-1 bg-surface-low p-1 rounded-[10px] border border-outline-variant self-start sm:self-auto">
+                <div className="inline-flex items-center gap-1 bg-surface-low p-1 rounded-[10px] border border-outline-variant self-start lg:self-auto">
                   {(
                     [
                       ['all', 'All'],
@@ -1116,59 +1232,136 @@ export default function App() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-outline-variant bg-surface-low text-on-surface-variant text-left">
+                        <th className="px-3 py-2.5 w-8">
+                          <input
+                            type="checkbox"
+                            aria-label="Select all visible users"
+                            checked={
+                              filteredUsers.length > 0 &&
+                              filteredUsers.every((u) => selectedUserUids.includes(u.ownerId))
+                            }
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                const merged = new Set([
+                                  ...selectedUserUids,
+                                  ...filteredUsers.map((u) => u.ownerId),
+                                ]);
+                                setSelectedUserUids(Array.from(merged));
+                              } else {
+                                const visibleSet = new Set(filteredUsers.map((u) => u.ownerId));
+                                setSelectedUserUids((prev) => prev.filter((id) => !visibleSet.has(id)));
+                              }
+                            }}
+                            className="w-4 h-4 accent-primary cursor-pointer"
+                          />
+                        </th>
                         <th className="px-4 py-2.5 font-medium">User</th>
+                        <th className="px-4 py-2.5 font-medium">Contact &amp; SMS</th>
                         <th className="px-4 py-2.5 font-medium">Language</th>
                         <th className="px-4 py-2.5 font-medium">Last Scheme</th>
                         <th className="px-4 py-2.5 font-medium text-right">Docs</th>
                         <th className="px-4 py-2.5 font-medium text-right">Voice</th>
-                        <th className="px-4 py-2.5 font-medium text-right">Checks</th>
                         <th className="px-4 py-2.5 font-medium text-right">Subscription Plan</th>
+                        <th className="px-3 py-2.5 font-medium text-right">Alert</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-outline-variant">
-                      {filteredUsers.map((u) => (
-                        <tr key={u.ownerId} className="hover:bg-surface-low/60">
-                          <td className="px-4 py-2.5">
-                            <div className="font-semibold text-on-surface">{u.displayLabel}</div>
-                            <div className="font-mono text-[11px] text-on-surface-variant">
-                              {u.ownerId.slice(0, 12)}
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5 font-mono uppercase text-on-surface-variant">
-                            {u.language}
-                          </td>
-                          <td className="px-4 py-2.5 text-on-surface max-w-[200px] truncate">
-                            {u.lastSchemeName}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                            {u.docScansCount}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                            {u.voiceQueriesCount}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                            {u.officialChecksCount}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <select
-                              aria-label={`Change plan for ${u.displayLabel}`}
-                              value={u.planId}
-                              disabled={updatingUserUid === u.ownerId}
-                              onChange={(e) => void handleGrantPlan(u, e.target.value as PlanId)}
-                              className="px-2.5 py-1.5 rounded-[8px] border border-outline-variant bg-surface-low text-xs font-semibold text-on-surface cursor-pointer disabled:opacity-50"
-                            >
-                              <option value="free">Free Citizen</option>
-                              <option value="plus">KaamSetu Plus</option>
-                              <option value="csc_partner">CSC Partner</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
+                      {filteredUsers.map((u) => {
+                        const contact = contactsMap.get(u.ownerId);
+                        const isSelected = selectedUserUids.includes(u.ownerId);
+                        const phoneDisplay =
+                          u.mobileMasked ||
+                          (contact?.mobileNumber ? contact.mobileNumber : u.hasMobile ? 'Registered' : '—');
+                        return (
+                          <tr key={u.ownerId} className="hover:bg-surface-low/60">
+                            <td className="px-3 py-2.5">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                aria-label={`Select ${u.displayLabel}`}
+                                onChange={() => {
+                                  setSelectedUserUids((prev) =>
+                                    prev.includes(u.ownerId)
+                                      ? prev.filter((id) => id !== u.ownerId)
+                                      : [...prev, u.ownerId]
+                                  );
+                                }}
+                                className="w-4 h-4 accent-primary cursor-pointer"
+                              />
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <div className="font-semibold text-on-surface">{u.displayLabel}</div>
+                              <div className="font-mono text-[11px] text-on-surface-variant">
+                                {u.ownerId.slice(0, 12)}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <div className="font-mono text-[11px] text-on-surface">
+                                {phoneDisplay}
+                              </div>
+                              <div className="text-[11px] text-on-surface-variant truncate max-w-[160px]">
+                                {contact?.email || 'Email via Google auth'}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono uppercase text-on-surface-variant">
+                              {u.language}
+                            </td>
+                            <td className="px-4 py-2.5 text-on-surface max-w-[180px] truncate">
+                              {u.lastSchemeName}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                              {u.docScansCount}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                              {u.voiceQueriesCount}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <select
+                                aria-label={`Change plan for ${u.displayLabel}`}
+                                value={u.planId}
+                                disabled={updatingUserUid === u.ownerId}
+                                onChange={(e) => void handleGrantPlan(u, e.target.value as PlanId)}
+                                className="px-2.5 py-1.5 rounded-[8px] border border-outline-variant bg-surface-low text-xs font-semibold text-on-surface cursor-pointer disabled:opacity-50"
+                              >
+                                <option value="free">Free Citizen</option>
+                                <option value="plus">KaamSetu Plus</option>
+                                <option value="csc_partner">CSC Partner</option>
+                              </select>
+                            </td>
+                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedUserUids([u.ownerId]);
+                                  setActiveTab('notifications');
+                                }}
+                                className="px-2.5 py-1 rounded-[7px] border border-outline-variant bg-surface-low text-[11px] font-semibold text-primary hover:bg-surface-container cursor-pointer"
+                              >
+                                Notify
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               )}
             </section>
+          )}
+
+          {/* TAB 2B: NOTIFICATIONS & SMS */}
+          {activeTab === 'notifications' && (
+            <NotificationsPanel
+              users={users}
+              contactsMap={contactsMap}
+              logs={notificationLogs}
+              monetizationConfig={monetizationConfig}
+              backendStatus={notificationStatus}
+              selectedUserUids={selectedUserUids}
+              onChangeSelectedUserUids={setSelectedUserUids}
+              onLogAppended={(newLog) => setNotificationLogs((prev) => [newLog, ...prev])}
+            />
           )}
 
           {/* TAB 3: SCHEME CATALOG & MIDNIGHT SYNC */}
@@ -1340,38 +1533,56 @@ export default function App() {
                         <th className="px-4 py-2.5 font-medium">Sector</th>
                         <th className="px-4 py-2.5 font-medium">Official Portal</th>
                         <th className="px-4 py-2.5 font-medium text-right">Verified</th>
+                        <th className="px-4 py-2.5 font-medium text-right">Citizen Visibility</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-outline-variant">
-                      {filteredSchemes.map((s) => (
-                        <tr key={s.id} className="hover:bg-surface-low/60">
-                          <td className="px-4 py-2.5 font-semibold text-on-surface">{s.name}</td>
-                          <td className="px-4 py-2.5 text-on-surface-variant whitespace-nowrap">
-                            {s.stateLabel}
-                          </td>
-                          <td className="px-4 py-2.5 text-on-surface-variant whitespace-nowrap">
-                            {s.sector}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            {/^https?:\/\//i.test(s.portalUrl) ? (
-                              <a
-                                href={s.portalUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
+                      {filteredSchemes.map((s) => {
+                        const published = s.isPublished !== false;
+                        return (
+                          <tr key={s.id} className="hover:bg-surface-low/60">
+                            <td className="px-4 py-2.5 font-semibold text-on-surface">{s.name}</td>
+                            <td className="px-4 py-2.5 text-on-surface-variant whitespace-nowrap">
+                              {s.stateLabel}
+                            </td>
+                            <td className="px-4 py-2.5 text-on-surface-variant whitespace-nowrap">
+                              {s.sector}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {/^https?:\/\//i.test(s.portalUrl) ? (
+                                <a
+                                  href={s.portalUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
+                                >
+                                  <span>{s.portalLabel}</span>
+                                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                </a>
+                              ) : (
+                                <span className="font-mono text-on-surface-variant">{s.portalLabel}</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-on-surface-variant whitespace-nowrap">
+                              {s.verifiedDate}
+                            </td>
+                            <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                disabled={togglingSchemeId === s.id}
+                                onClick={() => void handleToggleSchemeVisibility(s)}
+                                className={`px-2.5 py-1 rounded-[7px] border text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
+                                  published
+                                    ? 'border-primary/30 bg-success-container/60 text-primary'
+                                    : 'border-outline-variant bg-surface-low text-on-surface-variant'
+                                }`}
                               >
-                                <span>{s.portalLabel}</span>
-                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                              </a>
-                            ) : (
-                              <span className="font-mono text-on-surface-variant">{s.portalLabel}</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-2.5 text-right text-on-surface-variant whitespace-nowrap">
-                            {s.verifiedDate}
-                          </td>
-                        </tr>
-                      ))}
+                                {published ? 'Published' : 'Hidden'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1691,6 +1902,175 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Communication, Mobile Registration & Citizen App Controls */}
+                <div className="pt-4 border-t border-outline-variant flex flex-col gap-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-on-surface">
+                      Email, Mobile SMS &amp; Citizen App Customization Controls
+                    </h3>
+                    <p className="text-xs text-on-surface-variant mt-0.5">
+                      Control SMS &amp; mobile registration rules, global notice banner text, maintenance alerts, and support helpline details shown across Citizen Web &amp; Mobile apps.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-outline-variant bg-surface-low cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draftConfig.emailNotificationsEnabled !== false}
+                        onChange={(e) =>
+                          setDraftConfig((c) => ({ ...c, emailNotificationsEnabled: e.target.checked }))
+                        }
+                        className="w-4 h-4 mt-0.5 accent-primary cursor-pointer"
+                      />
+                      <span>
+                        <strong className="block text-on-surface">Enable Email Notifications</strong>
+                        <span className="text-[11px] text-on-surface-variant">
+                          Send subscription receipts, readiness reports, and broadcasts via email.
+                        </span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-outline-variant bg-surface-low cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draftConfig.smsNotificationsEnabled !== false}
+                        onChange={(e) =>
+                          setDraftConfig((c) => ({ ...c, smsNotificationsEnabled: e.target.checked }))
+                        }
+                        className="w-4 h-4 mt-0.5 accent-primary cursor-pointer"
+                      />
+                      <span>
+                        <strong className="block text-on-surface">Enable Mobile SMS Facility</strong>
+                        <span className="text-[11px] text-on-surface-variant">
+                          Allow citizen SMS alerts &amp; admin SMS broadcasts (Twilio / MSG91).
+                        </span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-outline-variant bg-surface-low cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draftConfig.smsOnPlanPurchase !== false}
+                        onChange={(e) =>
+                          setDraftConfig((c) => ({ ...c, smsOnPlanPurchase: e.target.checked }))
+                        }
+                        className="w-4 h-4 mt-0.5 accent-primary cursor-pointer"
+                      />
+                      <span>
+                        <strong className="block text-on-surface">Auto-SMS on Plan Purchase</strong>
+                        <span className="text-[11px] text-on-surface-variant">
+                          Automatically queue confirmation SMS when paid plan activates.
+                        </span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-outline-variant bg-surface-low cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draftConfig.requireMobileForPlan)}
+                        onChange={(e) =>
+                          setDraftConfig((c) => ({ ...c, requireMobileForPlan: e.target.checked }))
+                        }
+                        className="w-4 h-4 mt-0.5 accent-primary cursor-pointer"
+                      />
+                      <span>
+                        <strong className="block text-on-surface">Require Mobile Number for Plans</strong>
+                        <span className="text-[11px] text-on-surface-variant">
+                          Require citizens to register +91 mobile number before paid plan checkout.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="rounded-[12px] border border-outline-variant bg-surface-low p-4 flex flex-col gap-3">
+                    <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-on-surface cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draftConfig.maintenanceMode)}
+                        onChange={(e) =>
+                          setDraftConfig((c) => ({ ...c, maintenanceMode: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-primary cursor-pointer"
+                      />
+                      <span>Show Maintenance / Service Notice Banner across Citizen Apps</span>
+                    </label>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      <label className="flex flex-col gap-1 font-medium text-on-surface">
+                        <span>Maintenance Banner Text (optional)</span>
+                        <input
+                          type="text"
+                          maxLength={240}
+                          value={draftConfig.maintenanceMessage || ''}
+                          onChange={(e) =>
+                            setDraftConfig((c) => ({ ...c, maintenanceMessage: e.target.value }))
+                          }
+                          placeholder="Scheduled maintenance 11 PM - 11:30 PM IST..."
+                          className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs focus:border-primary focus:outline-none"
+                        />
+                      </label>
+
+                      <label className="flex flex-col gap-1 font-medium text-on-surface">
+                        <span>Custom Top Notice Banner Text (overrides default)</span>
+                        <input
+                          type="text"
+                          maxLength={240}
+                          value={draftConfig.noticeMessage || ''}
+                          onChange={(e) =>
+                            setDraftConfig((c) => ({ ...c, noticeMessage: e.target.value }))
+                          }
+                          placeholder="Leave empty to use localized default disclaimer"
+                          className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs focus:border-primary focus:outline-none"
+                        />
+                      </label>
+
+                      <label className="flex flex-col gap-1 font-medium text-on-surface">
+                        <span>Custom Top Notice Right Badge (optional)</span>
+                        <input
+                          type="text"
+                          maxLength={64}
+                          value={draftConfig.noticeBadgeText || ''}
+                          onChange={(e) =>
+                            setDraftConfig((c) => ({ ...c, noticeBadgeText: e.target.value }))
+                          }
+                          placeholder="e.g. Zero-PII Verified"
+                          className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs focus:border-primary focus:outline-none"
+                        />
+                      </label>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label className="flex flex-col gap-1 font-medium text-on-surface">
+                          <span>Support Email</span>
+                          <input
+                            type="email"
+                            maxLength={160}
+                            value={draftConfig.supportEmail || ''}
+                            onChange={(e) =>
+                              setDraftConfig((c) => ({ ...c, supportEmail: e.target.value }))
+                            }
+                            placeholder="support@kaamsetu.in"
+                            className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs focus:border-primary focus:outline-none"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 font-medium text-on-surface">
+                          <span>Support Helpline</span>
+                          <input
+                            type="tel"
+                            maxLength={32}
+                            value={draftConfig.supportPhone || ''}
+                            onChange={(e) =>
+                              setDraftConfig((c) => ({ ...c, supportPhone: e.target.value }))
+                            }
+                            placeholder="+91 1800-XXX-XXXX"
+                            className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs font-mono focus:border-primary focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between gap-4 pt-2">
                   <span className="text-[11px] text-on-surface-variant">
                     {monetizationConfig.updatedAtLabel
@@ -1703,7 +2083,7 @@ export default function App() {
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-60 cursor-pointer"
                   >
                     {savingConfig && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-                    <span>{savingConfig ? 'Saving...' : 'Save Monetization Settings'}</span>
+                    <span>{savingConfig ? 'Saving...' : 'Save Pricing & App Controls'}</span>
                   </button>
                 </div>
               </form>
@@ -1712,20 +2092,20 @@ export default function App() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <h2 className="font-headline text-[17px] font-semibold text-on-surface">
-                      Payment Settlement (Bank Payouts) &amp; Email Microservice
+                      Payment Settlement, Email &amp; Mobile SMS Gateways
                     </h2>
                     <p className="text-xs text-on-surface-variant mt-1">
-                      Live status from your Spring Boot backend (<code className="font-mono">GET /api/payments/config</code>). Subscription payments settle directly into your linked Razorpay bank account (T+2 days).
+                      Live status from your backend (<code className="font-mono">GET /api/payments/config</code> &amp; <code className="font-mono">GET /api/admin/notifications/status</code>).
                     </p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="rounded-[12px] border border-outline-variant bg-surface-low p-4 flex flex-col gap-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-semibold text-on-surface">
                         <ShieldCheck className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
-                        <span>Razorpay Payment Gateway (INR)</span>
+                        <span>Razorpay Gateway</span>
                       </div>
                       <span
                         className={`text-[11px] font-mono font-semibold ${
@@ -1733,20 +2113,18 @@ export default function App() {
                         }`}
                       >
                         {!gatewayStatus.backendReachable
-                          ? 'Backend offline'
+                          ? 'Offline'
                           : gatewayStatus.liveMode
-                            ? 'Live Mode'
-                            : 'Sandbox Mode'}
+                            ? 'Live'
+                            : 'Sandbox'}
                       </span>
                     </div>
                     <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                      Link your Indian bank account &amp; complete KYC in the Razorpay Dashboard, then set{' '}
-                      <code className="font-mono text-on-surface">RAZORPAY_KEY_ID</code>,{' '}
-                      <code className="font-mono text-on-surface">RAZORPAY_KEY_SECRET</code>, and{' '}
-                      <code className="font-mono text-on-surface">RAZORPAY_WEBHOOK_SECRET</code> on the Spring Boot backend.
+                      Set <code className="font-mono text-on-surface">RAZORPAY_KEY_ID</code> and{' '}
+                      <code className="font-mono text-on-surface">RAZORPAY_KEY_SECRET</code> on the backend for INR settlements.
                     </p>
                     <div className="text-[11px] text-on-surface-variant flex items-center justify-between border-t border-outline-variant pt-2">
-                      <span>Webhook signature check</span>
+                      <span>Webhook check</span>
                       <span className="font-mono font-semibold text-on-surface">
                         {gatewayStatus.webhookConfigured ? 'Configured' : 'Not set'}
                       </span>
@@ -1757,41 +2135,125 @@ export default function App() {
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-semibold text-on-surface">
                         <Mail className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
-                        <span>Async Email Notification Microservice</span>
+                        <span>Email Microservice</span>
                       </div>
                       <span
                         className={`text-[11px] font-mono font-semibold ${
-                          gatewayStatus.emailMicroservice === 'connected'
+                          gatewayStatus.emailMicroservice === 'connected' || notificationStatus?.emailConfigured
                             ? 'text-primary'
                             : 'text-on-surface-variant'
                         }`}
                       >
                         {!gatewayStatus.backendReachable
-                          ? 'Backend offline'
-                          : gatewayStatus.emailMicroservice === 'connected'
+                          ? 'Offline'
+                          : gatewayStatus.emailMicroservice === 'connected' || notificationStatus?.emailConfigured
                             ? 'Connected'
-                            : gatewayStatus.emailMicroservice === 'unreachable'
-                              ? 'Unreachable'
-                              : 'Not linked'}
+                            : gatewayStatus.emailMicroservice}
                       </span>
                     </div>
                     <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                      Separate Spring Boot microservice (<code className="font-mono">:8081</code>) delivers rate-limited emails for plan activations, payment failures, refunds, quota alerts (max 1/month), readiness reports (max 3/day), admin grants, and midnight scheme sync digests.
+                      Provider: <code className="font-mono">{notificationStatus?.emailProvider || gatewayStatus.emailMicroservice}</code>. Sends receipts, reports, and Admin broadcasts.
                     </p>
                     <div className="text-[11px] text-on-surface-variant flex items-center justify-between border-t border-outline-variant pt-2">
                       <span>Daily safety caps</span>
                       <span className="font-mono font-semibold text-on-surface tabular-nums">
-                        {gatewayStatus.maxPerRecipientPerDay}/user · {gatewayStatus.globalSentToday}/{gatewayStatus.maxGlobalPerDay} global
+                        {gatewayStatus.maxPerRecipientPerDay}/user · {gatewayStatus.globalSentToday}/{gatewayStatus.maxGlobalPerDay}
                       </span>
                     </div>
-                    <div className="text-[11px] text-on-surface-variant flex items-center justify-between">
-                      <span>Endpoint</span>
+                  </div>
+
+                  <div className="rounded-[12px] border border-outline-variant bg-surface-low p-4 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-on-surface">
+                        <MessageSquare className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                        <span>Mobile SMS Gateway</span>
+                      </div>
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          gatewayStatus.smsConfigured ? 'text-primary' : 'text-on-surface-variant'
+                        }`}
+                      >
+                        {!gatewayStatus.backendReachable
+                          ? 'Offline'
+                          : gatewayStatus.smsProvider || 'log-only'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                      Configure <code className="font-mono text-on-surface">TWILIO_*</code> or{' '}
+                      <code className="font-mono text-on-surface">MSG91_*</code> env vars on backend for live carrier SMS; defaults to safe sandbox logging.
+                    </p>
+                    <div className="text-[11px] text-on-surface-variant flex items-center justify-between border-t border-outline-variant pt-2">
+                      <span>Citizen policy</span>
                       <span className="font-mono font-semibold text-on-surface">
-                        POST /internal/notifications/send
+                        {draftConfig.smsNotificationsEnabled !== false ? 'Enabled' : 'Paused'}
                       </span>
                     </div>
                   </div>
                 </div>
+              </section>
+
+              {/* Co-Admin Access Control */}
+              <section className="bg-surface-lowest border border-outline-variant rounded-[16px] p-5 sm:p-6 flex flex-col gap-4">
+                <div>
+                  <h2 className="font-headline text-[17px] font-semibold text-on-surface">
+                    Co-Admin Team Access (<code className="font-mono text-xs">/admins</code>)
+                  </h2>
+                  <p className="text-xs text-on-surface-variant mt-1">
+                    Primary owner (<code className="font-mono">{OWNER_ADMIN_EMAIL}</code>) always has full access. Grant additional team UIDs/emails admin console access here.
+                  </p>
+                </div>
+
+                <form onSubmit={handleAddCoAdmin} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input
+                    type="text"
+                    value={newAdminUid}
+                    onChange={(e) => setNewAdminUid(e.target.value)}
+                    placeholder="Firebase User UID"
+                    aria-label="Co-admin Firebase UID"
+                    className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-xs font-mono"
+                  />
+                  <input
+                    type="email"
+                    value={newAdminEmail}
+                    onChange={(e) => setNewAdminEmail(e.target.value)}
+                    placeholder="co-admin@example.com"
+                    aria-label="Co-admin email"
+                    className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingAdminTeam || !newAdminUid.trim() || !newAdminEmail.trim()}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[10px] border border-outline-variant bg-surface-low hover:bg-surface-container text-xs font-semibold text-on-surface disabled:opacity-50 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                    <span>Add Co-Admin</span>
+                  </button>
+                </form>
+
+                {adminTeam.length > 0 && (
+                  <div className="divide-y divide-outline-variant border border-outline-variant rounded-[12px] overflow-hidden">
+                    {adminTeam.map((member) => (
+                      <div
+                        key={member.uid}
+                        className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs bg-surface-lowest"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-semibold text-on-surface">{member.email}</span>
+                          <span className="font-mono text-[11px] text-on-surface-variant ml-2">
+                            ({member.uid})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveCoAdmin(member.uid)}
+                          className="text-on-surface-variant hover:text-error text-xs font-semibold cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
             </div>
           )}

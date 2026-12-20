@@ -20,4 +20,7 @@ public record NotificationRequest(
     String reason,
     Integer addedCount,
     Integer totalSchemes,
-    String dedupeKey) {}
+    String dedupeKey,
+    String toPhone,
+    String customSubject,
+    String customMessage) {}

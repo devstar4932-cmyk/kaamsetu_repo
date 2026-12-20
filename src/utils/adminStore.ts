@@ -71,6 +71,21 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
       freeVoiceQueryLimit: Number.isFinite(Number(d.freeVoiceQueryLimit)) ? Number(d.freeVoiceQueryLimit) : 5,
       ...legacyGates,
       planServices: normalizePlanServices(d.planServices, legacyGates),
+      emailNotificationsEnabled:
+        typeof d.emailNotificationsEnabled === 'boolean' ? d.emailNotificationsEnabled : true,
+      smsNotificationsEnabled:
+        typeof d.smsNotificationsEnabled === 'boolean' ? d.smsNotificationsEnabled : true,
+      smsOnPlanPurchase: typeof d.smsOnPlanPurchase === 'boolean' ? d.smsOnPlanPurchase : true,
+      requireMobileForPlan:
+        typeof d.requireMobileForPlan === 'boolean' ? d.requireMobileForPlan : false,
+      maintenanceMode: typeof d.maintenanceMode === 'boolean' ? d.maintenanceMode : false,
+      maintenanceMessage:
+        typeof d.maintenanceMessage === 'string' ? d.maintenanceMessage.slice(0, 240) : '',
+      noticeMessage: typeof d.noticeMessage === 'string' ? d.noticeMessage.slice(0, 240) : '',
+      noticeBadgeText:
+        typeof d.noticeBadgeText === 'string' ? d.noticeBadgeText.slice(0, 64) : '',
+      supportEmail: typeof d.supportEmail === 'string' ? d.supportEmail.slice(0, 160) : '',
+      supportPhone: typeof d.supportPhone === 'string' ? d.supportPhone.slice(0, 32) : '',
       updatedAtLabel: updatedAt
         ? updatedAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
         : undefined,

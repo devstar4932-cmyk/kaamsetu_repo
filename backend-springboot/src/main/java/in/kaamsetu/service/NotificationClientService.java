@@ -70,7 +70,7 @@ public class NotificationClientService {
   }
 
   @SuppressWarnings("unchecked")
-  public Map<String, Object> fetchLimitsSummary() {
+  public Map<String, Object> fetchHealthSnapshot() {
     if (serviceUrl.isEmpty()) {
       return Map.of();
     }
@@ -82,17 +82,26 @@ public class NotificationClientService {
               .build();
       HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
       if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
-        Map<String, Object> parsed =
-            objectMapper.readValue(resp.body(), new TypeReference<Map<String, Object>>() {});
-        Object limits = parsed.get("limits");
-        if (limits instanceof Map<?, ?> map) {
-          return (Map<String, Object>) map;
-        }
+        return objectMapper.readValue(resp.body(), new TypeReference<Map<String, Object>>() {});
       }
     } catch (Exception ignored) {
       // Non-critical status snapshot
     }
     return Map.of();
+  }
+
+  @SuppressWarnings("unchecked")
+  public Map<String, Object> fetchLimitsSummary() {
+    Object limits = fetchHealthSnapshot().get("limits");
+    if (limits instanceof Map<?, ?> map) {
+      return (Map<String, Object>) map;
+    }
+    return Map.of();
+  }
+
+  public String smsProviderStatus() {
+    Object sms = fetchHealthSnapshot().get("smsProvider");
+    return sms == null || String.valueOf(sms).isBlank() ? "log-only" : String.valueOf(sms);
   }
 
   public boolean notifyPlanActivatedAsync(
@@ -185,6 +194,73 @@ public class NotificationClientService {
     payload.put("totalSchemes", Math.max(0, totalSchemes));
     payload.put("summaryText", safeOr(summaryText, "Automated midnight catalog sync completed."));
     return dispatchAsync(payload, false);
+  }
+
+  public boolean notifyAdminBroadcastEmailAsync(
+      String toEmail, String customerName, String subject, String message) {
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("type", "ADMIN_BROADCAST");
+    payload.put("toEmail", safe(toEmail));
+    payload.put("customerName", safeOr(customerName, "KaamSetu Citizen"));
+    payload.put("customSubject", safeOr(subject, "KaamSetu Official Update"));
+    payload.put("customMessage", safeOr(message, "Important update from KaamSetu."));
+    return dispatchAsync(payload, true);
+  }
+
+  public boolean notifySmsAsync(String toPhone, String message, String dedupeKey) {
+    String normalizedPhone = normalizeMobileNumber(toPhone);
+    String cleanMsg = safe(message);
+    if (normalizedPhone.isEmpty() || cleanMsg.length() < 3) {
+      return false;
+    }
+    if (serviceUrl.isEmpty()) {
+      log.info("[LOG-ONLY SMS FALLBACK] queued for masked number (notification-service URL not configured).");
+      return true;
+    }
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("toPhone", normalizedPhone);
+    payload.put("message", cleanMsg);
+    if (dedupeKey != null && !dedupeKey.isBlank()) {
+      payload.put("dedupeKey", dedupeKey.trim());
+    }
+    CompletableFuture.runAsync(
+        () -> {
+          try {
+            String json = objectMapper.writeValueAsString(payload);
+            HttpRequest.Builder builder =
+                HttpRequest.newBuilder(URI.create(serviceUrl + "/internal/notifications/sms"))
+                    .timeout(Duration.ofSeconds(6))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json));
+            if (!internalSecret.isEmpty()) {
+              builder.header("X-Internal-Secret", internalSecret);
+            }
+            httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+          } catch (Exception ex) {
+            log.warn("Async SMS dispatch failed: {}", ex.getMessage());
+          }
+        });
+    return true;
+  }
+
+  public static String normalizeMobileNumber(String raw) {
+    if (raw == null || raw.isBlank()) return "";
+    String cleaned = raw.replaceAll("[\\s\\-()]+", "");
+    if (cleaned.startsWith("00")) {
+      cleaned = "+" + cleaned.substring(2);
+    }
+    if (cleaned.startsWith("+")) {
+      String digits = cleaned.substring(1);
+      if (!digits.matches("\\d{8,15}")) return "";
+      if (digits.startsWith("91") && digits.length() == 12 && !digits.substring(2).matches("[6-9]\\d{9}")) {
+        return "";
+      }
+      return "+" + digits;
+    }
+    if (cleaned.matches("0[6-9]\\d{9}")) return "+91" + cleaned.substring(1);
+    if (cleaned.matches("[6-9]\\d{9}")) return "+91" + cleaned;
+    if (cleaned.matches("91[6-9]\\d{9}")) return "+" + cleaned;
+    return "";
   }
 
   private boolean dispatchAsync(Map<String, Object> payload, boolean requireEmail) {

@@ -12,6 +12,8 @@ import {
   createDefaultMobileSubscription,
   DEFAULT_MOBILE_MONETIZATION_CONFIG,
   getMobileServicesForPlan,
+  maskMobilePhoneNumber,
+  normalizeMobilePhoneNumber,
   normalizeMonetizationConfig,
 } from './monetization.ts';
 import { getMobileStrings } from './i18n.ts';
@@ -136,5 +138,30 @@ describe('mobile-react-native sync logic', () => {
     assert.equal(getMobileStrings('hi').tabs.schemes, 'योजनाएँ');
     assert.equal(getMobileStrings('en').tabs.schemes, 'Schemes');
     assert.equal(DEFAULT_MOBILE_MONETIZATION_CONFIG.plusPriceInr, 49);
+  });
+
+  it('normalizes +91 Indian mobile numbers and admin app customization flags', () => {
+    const valid10 = normalizeMobilePhoneNumber('9876543210');
+    assert.equal(valid10.valid, true);
+    assert.equal(valid10.normalized, '+919876543210');
+    assert.equal(maskMobilePhoneNumber('9876543210'), '+91 ******3210');
+
+    const invalid = normalizeMobilePhoneNumber('12345');
+    assert.equal(invalid.valid, false);
+
+    const cfg = normalizeMonetizationConfig({
+      requireMobileForPlan: true,
+      smsNotificationsEnabled: false,
+      maintenanceMode: true,
+      maintenanceMessage: 'Nightly sync active',
+      noticeMessage: 'Custom notice banner',
+      supportPhone: '+91 1800-000-000',
+    });
+    assert.equal(cfg.requireMobileForPlan, true);
+    assert.equal(cfg.smsNotificationsEnabled, false);
+    assert.equal(cfg.maintenanceMode, true);
+    assert.equal(cfg.maintenanceMessage, 'Nightly sync active');
+    assert.equal(cfg.noticeMessage, 'Custom notice banner');
+    assert.equal(cfg.supportPhone, '+91 1800-000-000');
   });
 });
