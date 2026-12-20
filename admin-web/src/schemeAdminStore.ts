@@ -136,7 +136,7 @@ function buildFirestoreSchemePayload(
 }
 
 export async function loadSchemesFromFirestore(): Promise<SchemeDefinition[]> {
-  const q = query(collection(db, 'schemes'), limit(200));
+  const q = query(collection(db, 'schemes'), limit(500));
   let snap;
   try {
     snap = await getDocs(q);

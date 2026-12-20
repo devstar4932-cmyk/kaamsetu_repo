@@ -159,7 +159,7 @@ export async function loadSchemeVectorsFromFirestore(): Promise<Map<string, Sche
   const q = query(
     collection(db, 'scheme_vectors'),
     where('isPublished', '==', true),
-    limit(200)
+    limit(500)
   );
   try {
     const snap = await getDocs(q);

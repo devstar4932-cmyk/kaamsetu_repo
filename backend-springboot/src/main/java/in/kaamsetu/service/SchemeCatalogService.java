@@ -163,7 +163,7 @@ public class SchemeCatalogService {
   private int refreshFromFirestore(Firestore db) {
     try {
       List<QueryDocumentSnapshot> docs =
-          db.collection("schemes").whereEqualTo("isPublished", true).limit(250).get().get().getDocuments();
+          db.collection("schemes").whereEqualTo("isPublished", true).limit(500).get().get().getDocuments();
       if (!docs.isEmpty()) {
         catalogCache.clear();
         for (QueryDocumentSnapshot doc : docs) {

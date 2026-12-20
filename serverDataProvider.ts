@@ -710,11 +710,30 @@ export class KaamSetuDataOrchestrator {
     }
 
     const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(fbCfg.projectId)}/databases/${encodeURIComponent(fbCfg.firestoreDatabaseId)}/documents`;
+    const runPublishedQuery = (collectionId: string) =>
+      fetch(`${base}:runQuery`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'isPublished' },
+                op: 'EQUAL',
+                value: { booleanValue: true },
+              },
+            },
+            limit: 500,
+          },
+        }),
+      });
+
     try {
       const [cfgRes, schemesRes, vectorsRes] = await Promise.all([
         fetch(`${base}/app_config/monetization`),
-        fetch(`${base}/schemes?pageSize=200`),
-        fetch(`${base}/scheme_vectors?pageSize=200`),
+        runPublishedQuery('schemes'),
+        runPublishedQuery('scheme_vectors'),
       ]);
 
       if (!schemesRes.ok && !cfgRes.ok) {
@@ -730,27 +749,34 @@ export class KaamSetuDataOrchestrator {
 
       const config = cfgRes.ok ? decodeFirestoreDocument(await cfgRes.json()) : null;
 
-      const schemesJson = schemesRes.ok
-        ? ((await schemesRes.json()) as { documents?: unknown[] })
-        : { documents: [] };
-      const schemes = (schemesJson.documents || [])
-        .map((docItem) => sanitizeSchemeRecord(decodeFirestoreDocument(docItem)))
-        .filter((s): s is CatalogSchemeRecord => s !== null && s.isPublished !== false);
+      let schemes: CatalogSchemeRecord[] = [];
+      let schemesReason = 'Cloud Firestore REST reachable.';
+      if (schemesRes.ok) {
+        const rows = (await schemesRes.json()) as Array<{ document?: unknown }>;
+        schemes = (Array.isArray(rows) ? rows : [])
+          .filter((row) => Boolean(row?.document))
+          .map((row) => sanitizeSchemeRecord(decodeFirestoreDocument(row.document)))
+          .filter((s): s is CatalogSchemeRecord => s !== null && s.isPublished !== false);
+      } else {
+        schemesReason = `Schemes query HTTP ${schemesRes.status} (using local seed fallback).`;
+      }
 
-      const vectorsJson = vectorsRes.ok
-        ? ((await vectorsRes.json()) as { documents?: unknown[] })
-        : { documents: [] };
-      const vectors = (vectorsJson.documents || [])
-        .map((docItem) => sanitizeVectorRecord(decodeFirestoreDocument(docItem)))
-        .filter((v): v is CatalogVectorRecord => v !== null && v.isPublished !== false);
+      let vectors: CatalogVectorRecord[] = [];
+      if (vectorsRes.ok) {
+        const rows = (await vectorsRes.json()) as Array<{ document?: unknown }>;
+        vectors = (Array.isArray(rows) ? rows : [])
+          .filter((row) => Boolean(row?.document))
+          .map((row) => sanitizeVectorRecord(decodeFirestoreDocument(row.document)))
+          .filter((v): v is CatalogVectorRecord => v !== null && v.isPublished !== false);
+      }
 
       return {
-        available: true,
+        available: schemesRes.ok || cfgRes.ok,
         latencyMs: Date.now() - start,
         schemes,
         vectors,
         config,
-        reason: 'Cloud Firestore REST reachable.',
+        reason: schemesReason,
       };
     } catch (err) {
       return {

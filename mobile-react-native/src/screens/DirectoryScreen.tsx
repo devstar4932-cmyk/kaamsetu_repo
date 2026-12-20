@@ -22,6 +22,7 @@ import {
 } from '../data/schemes';
 import type { MobileStrings } from '../data/i18n';
 import { discoverScheme, vectorSearchSchemes } from '../api/client';
+import { searchOfflineSchemesSqlite } from '../data/storage';
 
 interface DirectoryScreenProps {
   schemes: MobileScheme[];
@@ -79,22 +80,37 @@ export function DirectoryScreen({
     }
 
     let cancelled = false;
+    const runOfflineFallback = async () => {
+      const sqliteHits = await searchOfflineSchemesSqlite({
+        query: clean,
+        level,
+        stateCode: selectedState,
+        sector,
+        limit: 40,
+      });
+      if (cancelled) return;
+      if (sqliteHits && sqliteHits.length > 0) {
+        setVectorHits(sqliteHits);
+        return;
+      }
+      const localHits = searchMobileSchemesByVector(clean, schemes, 20);
+      setVectorHits(localHits.length > 0 ? localHits.map((h) => h.scheme) : null);
+    };
+
     const timer = setTimeout(() => {
       setSearchingVector(true);
       void vectorSearchSchemes(clean, 20)
-        .then((res) => {
+        .then(async (res) => {
           if (cancelled) return;
           if (res.hits.length > 0) {
             setVectorHits(res.hits.map((h) => h.scheme));
           } else {
-            const localHits = searchMobileSchemesByVector(clean, schemes, 20);
-            setVectorHits(localHits.length > 0 ? localHits.map((h) => h.scheme) : null);
+            await runOfflineFallback();
           }
         })
-        .catch(() => {
+        .catch(async () => {
           if (cancelled) return;
-          const localHits = searchMobileSchemesByVector(clean, schemes, 20);
-          setVectorHits(localHits.length > 0 ? localHits.map((h) => h.scheme) : null);
+          await runOfflineFallback();
         })
         .finally(() => {
           if (!cancelled) {
@@ -107,7 +123,7 @@ export function DirectoryScreen({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, schemes]);
+  }, [query, schemes, level, selectedState, sector]);
 
   const activeStateObj = useMemo(
     () =>

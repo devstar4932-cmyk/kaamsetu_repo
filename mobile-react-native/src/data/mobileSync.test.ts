@@ -29,6 +29,13 @@ import {
   normalizeMonetizationConfig,
 } from './monetization.ts';
 import { getMobileStrings } from './i18n.ts';
+import {
+  buildFtsMatchQuery,
+  buildSchemeFilterQuery,
+  SQLITE_DB_NAME,
+  SQLITE_MAX_VAULT_DOCS,
+  SQLITE_SCHEMA_STATEMENTS,
+} from './sqliteSchema.ts';
 
 describe('mobile-react-native sync logic', () => {
   it('normalizes scheme payload including sampleDoc, questions, fallback question, and checklist', () => {
@@ -317,5 +324,48 @@ describe('mobile-react-native sync logic', () => {
     assert.equal(cfg.dataProviderMode, 'postgres_pgvector');
     assert.equal(cfg.dataCacheTtlMinutes, 120);
     assert.equal(cfg.supportPhone, '+91 1800-000-000');
+  });
+
+  it('defines indexed SQLite FTS5 schema and builds safe parameterized scheme queries', () => {
+    assert.equal(SQLITE_DB_NAME, 'kaamsetu_v1.db');
+    assert.equal(SQLITE_MAX_VAULT_DOCS, 100);
+    const ddlJoined = SQLITE_SCHEMA_STATEMENTS.join('\n');
+    for (const table of ['kv_meta', 'schemes', 'schemes_fts', 'scheme_answers', 'vault_docs']) {
+      assert.ok(ddlJoined.includes(table), `Missing SQLite table ${table}`);
+    }
+    assert.ok(ddlJoined.includes('fts5('));
+    assert.ok(ddlJoined.includes("tokenize = 'unicode61'"));
+
+    assert.equal(buildFtsMatchQuery('PM-KISAN "OR" 1; DROP TABLE schemes;--'), '"pm"* AND "kisan"* AND "or"* AND "drop"* AND "table"* AND "schemes"*');
+    assert.equal(buildFtsMatchQuery('a'), '');
+    assert.equal(buildFtsMatchQuery('किसान सम्मान'), '"किसान"* AND "सम्मान"*');
+    assert.equal(
+      buildFtsMatchQuery('one two three four five six seven eight nine ten').split(' AND ').length,
+      8
+    );
+
+    const browseAll = buildSchemeFilterQuery({ level: 'all', stateCode: 'all', sector: 'All', limit: 999 });
+    assert.equal(browseAll.usesFts, false);
+    assert.deepEqual(browseAll.params, [500]);
+    assert.ok(browseAll.sql.includes('FROM schemes s'));
+
+    const filteredFts = buildSchemeFilterQuery({
+      query: 'Solar Rooftop',
+      level: 'state',
+      stateCode: 'MH',
+      sector: 'Energy',
+      limit: 0,
+    });
+    assert.equal(filteredFts.usesFts, true);
+    assert.ok(filteredFts.sql.includes('schemes_fts MATCH ?'));
+    assert.ok(filteredFts.sql.includes('ORDER BY bm25(schemes_fts)'));
+    assert.deepEqual(filteredFts.params, [
+      '"solar"* AND "rooftop"*',
+      'state',
+      'central',
+      'mh',
+      'energy',
+      1,
+    ]);
   });
 });

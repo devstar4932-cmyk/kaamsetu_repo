@@ -147,7 +147,7 @@ export async function loadSchemesFromFirestore(): Promise<SchemeDefinition[]> {
   const q = query(
     collection(db, 'schemes'),
     where('isPublished', '==', true),
-    limit(150)
+    limit(500)
   );
   let snap;
   try {
