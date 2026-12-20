@@ -80,6 +80,7 @@ export default function App() {
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [monetizationConfig, setMonetizationConfig] = useState<MonetizationConfig>(
     DEFAULT_MONETIZATION_CONFIG
@@ -307,10 +308,26 @@ export default function App() {
   }, [currentView]);
 
   const handleSignIn = useCallback(async () => {
+    setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       console.error('Google sign-in dismissed or failed:', err);
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      if (code === 'auth/unauthorized-domain') {
+        const domain = host.endsWith('.cloudshell.dev') ? 'cloudshell.dev' : host || 'this domain';
+        setAuthError(
+          `Sign-in blocked on "${host}": add "${domain}" in Firebase Console → Authentication → Settings → Authorized domains, then retry.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError('Sign-in popup was blocked by your browser. Please allow popups and try again.');
+      } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        setAuthError(err instanceof Error ? err.message : 'Unable to complete Google sign-in.');
+      }
     }
   }, []);
 
@@ -387,12 +404,16 @@ export default function App() {
     async (params: {
       planId: 'plus' | 'csc_partner';
       billingCycle: BillingCycle;
-      paymentMode: 'test_upi' | 'test_card';
+      paymentMode: 'razorpay' | 'test_upi' | 'test_card';
+      verifiedTxId?: string;
+      verifiedAmountInr?: number;
     }) => {
       const res = await activateSubscriptionCheckout({
         planId: params.planId,
         billingCycle: params.billingCycle,
         paymentMode: params.paymentMode,
+        verifiedTxId: params.verifiedTxId,
+        verifiedAmountInr: params.verifiedAmountInr,
         config: monetizationConfig,
         currentSub: subscription,
         language,
@@ -689,6 +710,22 @@ export default function App() {
 
       <NoticeBar message={noticeCopy.message} badgeText={noticeCopy.badge} />
 
+      {authError && (
+        <div
+          role="alert"
+          className="bg-warning-container/80 border-b border-outline-variant px-4 py-2.5 text-xs text-on-warning-container flex items-center justify-between gap-3"
+        >
+          <span>{authError}</span>
+          <button
+            type="button"
+            onClick={() => setAuthError(null)}
+            className="font-semibold underline shrink-0 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {currentView === 'home' && (
         <HomeHubView
           language={language}
@@ -796,6 +833,9 @@ export default function App() {
           config={monetizationConfig}
           subscription={subscription}
           isSignedIn={Boolean(authUser?.emailVerified)}
+          userId={authUser?.uid}
+          userEmail={authUser?.email || undefined}
+          userName={authUser?.displayName || undefined}
           highlightFeature={paywallReason}
           onSignIn={handleSignIn}
           onActivatePlan={handleActivatePlan}

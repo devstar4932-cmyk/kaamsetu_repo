@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Check,
   Clock,
+  Copy,
   CreditCard,
   Database,
   ExternalLink,
@@ -11,17 +13,27 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Mail,
   RefreshCw,
   Search,
   Server,
   Shield,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Users,
 } from 'lucide-react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { getApiBaseUrl, getCitizenAppUrl } from './api';
-import { auth, googleProvider } from './firebase';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { apiUrl, getApiBaseUrl, getCitizenAppUrl } from './api';
+import { formatAdminAuthError, type AdminAuthErrorInfo } from './authErrors';
+import { auth, firebaseProjectId, googleProvider } from './firebase';
 import {
   adminGrantUserPlan,
   adminUpdateLedgerStatus,
@@ -61,6 +73,9 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminCheckLoading, setAdminCheckLoading] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<AdminAuthErrorInfo | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [schemes, setSchemes] = useState<SchemeDefinition[]>([]);
@@ -98,14 +113,40 @@ export default function App() {
   const [draftConfig, setDraftConfig] = useState<MonetizationConfig>(DEFAULT_MONETIZATION_CONFIG);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configSavedMsg, setConfigSavedMsg] = useState<string | null>(null);
+  const [gatewayStatus, setGatewayStatus] = useState<{
+    provider: string;
+    liveMode: boolean;
+    webhookConfigured: boolean;
+    emailMicroservice: string;
+    maxPerRecipientPerDay: number;
+    maxGlobalPerDay: number;
+    globalSentToday: number;
+    backendReachable: boolean;
+  }>({
+    provider: 'razorpay',
+    liveMode: false,
+    webhookConfigured: false,
+    emailMicroservice: 'not-configured',
+    maxPerRecipientPerDay: 5,
+    maxGlobalPerDay: 500,
+    globalSentToday: 0,
+    backendReachable: false,
+  });
 
   const apiBaseLabel = getApiBaseUrl() || 'Same Origin';
   const citizenAppUrl = getCitizenAppUrl();
 
   useEffect(() => {
+    void getRedirectResult(auth).catch((err) => {
+      setAuthError(formatAdminAuthError(err, window.location.hostname));
+    });
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthReady(true);
+      if (user) {
+        setAuthError(null);
+      }
       if (!user) {
         setIsAdmin(false);
         setAdminCheckLoading(false);
@@ -125,13 +166,16 @@ export default function App() {
     setLoadingData(true);
     setDataError(null);
     try {
-      const [analyticsRes, loadedSchemes, loadedVectors, loadedMeta, loadedConfig] =
+      const [analyticsRes, loadedSchemes, loadedVectors, loadedMeta, loadedConfig, paymentCfg] =
         await Promise.all([
           loadAdminAnalyticsData(),
           loadSchemesFromFirestore(),
           loadSchemeVectorsFromFirestore().catch(() => new Map<string, SchemeVectorRecord>()),
           loadSyncMetadata(),
           loadMonetizationConfig(),
+          fetch(apiUrl('/api/payments/config'))
+            .then(async (res) => (res.ok ? ((await res.json()) as Record<string, unknown>) : null))
+            .catch(() => null),
         ]);
       setUsers(analyticsRes.users);
       setLedger(analyticsRes.ledger);
@@ -140,6 +184,24 @@ export default function App() {
       setSyncMeta(loadedMeta);
       setMonetizationConfig(loadedConfig);
       setDraftConfig(loadedConfig);
+      if (paymentCfg) {
+        const limits =
+          paymentCfg.notificationLimits && typeof paymentCfg.notificationLimits === 'object'
+            ? (paymentCfg.notificationLimits as Record<string, unknown>)
+            : {};
+        setGatewayStatus({
+          provider: String(paymentCfg.gateway || 'razorpay'),
+          liveMode: Boolean(paymentCfg.liveMode),
+          webhookConfigured: Boolean(paymentCfg.webhookConfigured),
+          emailMicroservice: String(paymentCfg.emailMicroservice || 'not-configured'),
+          maxPerRecipientPerDay: Number(limits.maxPerRecipientPerDay) || 5,
+          maxGlobalPerDay: Number(limits.maxGlobalPerDay) || 500,
+          globalSentToday: Number(limits.globalSentToday) || 0,
+          backendReachable: true,
+        });
+      } else {
+        setGatewayStatus((prev) => ({ ...prev, backendReachable: false }));
+      }
     } catch (err) {
       setDataError(
         err instanceof Error ? err.message : 'Unable to load admin data from Cloud Firestore.'
@@ -156,16 +218,44 @@ export default function App() {
   }, [isAdmin, refreshAllAdminData]);
 
   const handleSignIn = async () => {
+    setAuthError(null);
+    setSigningIn(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       console.error('Owner sign-in failed:', err);
+      setAuthError(formatAdminAuthError(err, window.location.hostname));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleSignInRedirect = async () => {
+    setAuthError(null);
+    setSigningIn(true);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      console.error('Owner redirect sign-in failed:', err);
+      setAuthError(formatAdminAuthError(err, window.location.hostname));
+      setSigningIn(false);
+    }
+  };
+
+  const handleCopyDomain = async (domain: string) => {
+    try {
+      await navigator.clipboard.writeText(domain);
+      setCopiedDomain(true);
+      window.setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors
     }
   };
 
   const handleSignOut = async () => {
     try {
       await signOut(auth);
+      setAuthError(null);
     } catch (err) {
       console.error('Sign out failed:', err);
     }
@@ -370,6 +460,7 @@ export default function App() {
   }
 
   if (!authUser) {
+    const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${firebaseProjectId}/authentication/settings`;
     return (
       <div className="min-h-screen bg-surface flex flex-col items-center justify-center p-6">
         <div className="max-w-md w-full bg-surface-lowest border border-outline-variant rounded-[20px] p-7 flex flex-col gap-5">
@@ -388,16 +479,81 @@ export default function App() {
           </div>
 
           <p className="text-sm text-on-surface-variant leading-relaxed">
-            Sign in with the registered application owner Google account to monitor citizen analytics, manage subscription revenue, configure chargeable feature gates, and trigger backend scheme catalog syncs.
+            Sign in with the registered application owner Google account (
+            <span className="font-mono text-xs text-on-surface">{OWNER_ADMIN_EMAIL}</span>) to
+            monitor citizen analytics, manage subscription revenue, configure chargeable feature
+            gates, and trigger backend scheme catalog syncs.
           </p>
+
+          {authError && (
+            <div
+              role="alert"
+              className="rounded-[12px] border border-outline-variant bg-warning-container/70 p-3.5 flex flex-col gap-2.5 text-xs text-on-warning-container"
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="min-w-0 flex flex-col gap-1">
+                  <div className="font-semibold">{authError.title}</div>
+                  <p className="leading-relaxed">{authError.message}</p>
+                </div>
+              </div>
+
+              {authError.domainToAuthorize && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyDomain(authError.domainToAuthorize!)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-on-surface font-mono text-[11px] font-semibold hover:bg-surface-low cursor-pointer"
+                  >
+                    {copiedDomain ? (
+                      <Check className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {copiedDomain ? 'Copied!' : `Copy "${authError.domainToAuthorize}"`}
+                    </span>
+                  </button>
+                  <a
+                    href={firebaseAuthSettingsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] bg-primary text-on-primary text-[11px] font-semibold hover:bg-primary-container"
+                  >
+                    <span>Open Firebase Authorized Domains</span>
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  </a>
+                </div>
+              )}
+
+              {authError.canTryRedirect && (
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void handleSignInRedirect()}
+                  className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-on-surface text-[11px] font-semibold hover:bg-surface-low cursor-pointer disabled:opacity-60"
+                >
+                  <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Try full-page redirect sign-in instead</span>
+                </button>
+              )}
+            </div>
+          )}
 
           <button
             type="button"
+            disabled={signingIn}
             onClick={() => void handleSignIn()}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer disabled:opacity-60 ks-focus"
           >
-            <LogIn className="w-4 h-4" aria-hidden="true" />
-            <span>Sign in with Owner Google Account</span>
+            {signingIn ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <LogIn className="w-4 h-4" aria-hidden="true" />
+            )}
+            <span>
+              {signingIn ? 'Opening Google Sign-In...' : 'Sign in with Owner Google Account'}
+            </span>
           </button>
 
           {citizenAppUrl && (
@@ -764,7 +920,9 @@ export default function App() {
                               {tx.planId === 'csc_partner' ? 'CSC Partner' : 'Plus'} · {tx.billingCycle}
                             </td>
                             <td className="px-4 py-2.5 text-on-surface-variant whitespace-nowrap">
-                              {tx.paymentMode.replace('_', ' ')}
+                              {tx.paymentMode === 'razorpay'
+                                ? 'Razorpay (Live)'
+                                : tx.paymentMode.replace('_', ' ')}
                             </td>
                             <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-on-surface">
                               ₹{tx.amountInr}
@@ -1113,188 +1271,276 @@ export default function App() {
 
           {/* TAB 4: MONETIZATION & FEATURE GATES */}
           {activeTab === 'monetization' && (
-            <form
-              onSubmit={handleSaveMonetization}
-              className="bg-surface-lowest border border-outline-variant rounded-[16px] p-5 sm:p-6 flex flex-col gap-6"
-            >
-              <div>
-                <h2 className="font-headline text-[17px] font-semibold text-on-surface">
-                  Subscription Pricing &amp; Chargeable Feature Gates
-                </h2>
-                <p className="text-xs text-on-surface-variant mt-1">
-                  Stored in Cloud Firestore (<code className="font-mono">app_config/monetization</code>) and immediately enforced by the separately deployed Citizen Web App.
-                </p>
-              </div>
-
-              {configSavedMsg && (
-                <div className="bg-success-container/70 border border-primary/25 rounded-[12px] px-4 py-2.5 text-xs font-medium text-on-surface flex items-center gap-2">
-                  <Check className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
-                  <span>{configSavedMsg}</span>
+            <div className="flex flex-col gap-6">
+              <form
+                onSubmit={handleSaveMonetization}
+                className="bg-surface-lowest border border-outline-variant rounded-[16px] p-5 sm:p-6 flex flex-col gap-6"
+              >
+                <div>
+                  <h2 className="font-headline text-[17px] font-semibold text-on-surface">
+                    Subscription Pricing &amp; Chargeable Feature Gates
+                  </h2>
+                  <p className="text-xs text-on-surface-variant mt-1">
+                    Stored in Cloud Firestore (<code className="font-mono">app_config/monetization</code>) and immediately enforced by the separately deployed Citizen Web App.
+                  </p>
                 </div>
-              )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
-                  <span>KaamSetu Plus — Monthly (₹ INR)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={10000}
-                    value={draftConfig.plusPriceInr}
-                    onChange={(e) =>
-                      setDraftConfig((c) => ({ ...c, plusPriceInr: Number(e.target.value) || 0 }))
-                    }
-                    className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
-                  />
-                </label>
+                {configSavedMsg && (
+                  <div className="bg-success-container/70 border border-primary/25 rounded-[12px] px-4 py-2.5 text-xs font-medium text-on-surface flex items-center gap-2">
+                    <Check className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                    <span>{configSavedMsg}</span>
+                  </div>
+                )}
 
-                <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
-                  <span>KaamSetu Plus — Yearly (₹ INR)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100000}
-                    value={draftConfig.plusYearlyInr}
-                    onChange={(e) =>
-                      setDraftConfig((c) => ({ ...c, plusYearlyInr: Number(e.target.value) || 0 }))
-                    }
-                    className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
-                  <span>CSC / Jan Seva Partner — Monthly (₹ INR)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={50000}
-                    value={draftConfig.cscPriceInr}
-                    onChange={(e) =>
-                      setDraftConfig((c) => ({ ...c, cscPriceInr: Number(e.target.value) || 0 }))
-                    }
-                    className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
-                  <span>CSC / Jan Seva Partner — Yearly (₹ INR)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={500000}
-                    value={draftConfig.cscYearlyInr}
-                    onChange={(e) =>
-                      setDraftConfig((c) => ({ ...c, cscYearlyInr: Number(e.target.value) || 0 }))
-                    }
-                    className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
-                  <span>Free Monthly AI Document Scans</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={50}
-                    value={draftConfig.freeDocScanLimit}
-                    onChange={(e) =>
-                      setDraftConfig((c) => ({
-                        ...c,
-                        freeDocScanLimit: Number(e.target.value) || 0,
-                      }))
-                    }
-                    className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
-                  <span>Free Monthly Voice / AI Queries</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={200}
-                    value={draftConfig.freeVoiceQueryLimit}
-                    onChange={(e) =>
-                      setDraftConfig((c) => ({
-                        ...c,
-                        freeVoiceQueryLimit: Number(e.target.value) || 0,
-                      }))
-                    }
-                    className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
-                  />
-                </label>
-              </div>
-
-              <div className="pt-4 border-t border-outline-variant flex flex-col gap-3">
-                <h3 className="text-sm font-semibold text-on-surface">
-                  Chargeable Feature Gates (Plus / CSC Partner)
-                </h3>
-
-                {(
-                  [
-                    {
-                      key: 'gateDocumentScan',
-                      title: 'Gate AI Document Photo/PDF Verification after free limit',
-                      desc: 'Requires Plus or CSC Partner once a citizen uses their monthly free scans.',
-                    },
-                    {
-                      key: 'gateLiveVoice',
-                      title: 'Gate Real-Time Live Voice Assistant',
-                      desc: 'Restricts hands-free streaming voice sessions to paid subscribers.',
-                    },
-                    {
-                      key: 'gateOfficialVerify',
-                      title: 'Gate Live .gov.in Official Rules Verification',
-                      desc: 'Requires paid plan to run grounded live portal rule verification.',
-                    },
-                    {
-                      key: 'gatePrintExport',
-                      title: 'Gate Printable / Exportable CSC Readiness Packet',
-                      desc: 'Requires paid plan to print or export the formatted CSC desk packet.',
-                    },
-                    {
-                      key: 'gateDocumentVault',
-                      title: 'Gate Private Document Vault (Save & Reuse Papers)',
-                      desc: 'Allows Plus & CSC Partner subscribers to save verified document details (Zero-PII) and reuse them across future schemes.',
-                    },
-                  ] as const
-                ).map((item) => (
-                  <label
-                    key={item.key}
-                    className="flex items-start justify-between gap-4 p-3.5 rounded-[12px] border border-outline-variant bg-surface-low cursor-pointer"
-                  >
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-xs font-semibold text-on-surface">{item.title}</span>
-                      <span className="text-[11px] text-on-surface-variant">{item.desc}</span>
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
+                    <span>KaamSetu Plus — Monthly (₹ INR)</span>
                     <input
-                      type="checkbox"
-                      checked={draftConfig[item.key]}
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={draftConfig.plusPriceInr}
                       onChange={(e) =>
-                        setDraftConfig((c) => ({ ...c, [item.key]: e.target.checked }))
+                        setDraftConfig((c) => ({ ...c, plusPriceInr: Number(e.target.value) || 0 }))
                       }
-                      className="mt-0.5 w-4 h-4 accent-primary cursor-pointer shrink-0"
+                      className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
                     />
                   </label>
-                ))}
-              </div>
 
-              <div className="flex items-center justify-between gap-4 pt-2">
-                <span className="text-[11px] text-on-surface-variant">
-                  {monetizationConfig.updatedAtLabel
-                    ? `Last saved: ${monetizationConfig.updatedAtLabel}`
-                    : 'Using default launch pricing'}
-                </span>
-                <button
-                  type="submit"
-                  disabled={savingConfig}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-60 cursor-pointer"
-                >
-                  {savingConfig && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-                  <span>{savingConfig ? 'Saving...' : 'Save Monetization Settings'}</span>
-                </button>
-              </div>
-            </form>
+                  <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
+                    <span>KaamSetu Plus — Yearly (₹ INR)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100000}
+                      value={draftConfig.plusYearlyInr}
+                      onChange={(e) =>
+                        setDraftConfig((c) => ({ ...c, plusYearlyInr: Number(e.target.value) || 0 }))
+                      }
+                      className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
+                    <span>CSC / Jan Seva Partner — Monthly (₹ INR)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50000}
+                      value={draftConfig.cscPriceInr}
+                      onChange={(e) =>
+                        setDraftConfig((c) => ({ ...c, cscPriceInr: Number(e.target.value) || 0 }))
+                      }
+                      className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
+                    <span>CSC / Jan Seva Partner — Yearly (₹ INR)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500000}
+                      value={draftConfig.cscYearlyInr}
+                      onChange={(e) =>
+                        setDraftConfig((c) => ({ ...c, cscYearlyInr: Number(e.target.value) || 0 }))
+                      }
+                      className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
+                    <span>Free Monthly AI Document Scans</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={draftConfig.freeDocScanLimit}
+                      onChange={(e) =>
+                        setDraftConfig((c) => ({
+                          ...c,
+                          freeDocScanLimit: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
+                    <span>Free Monthly Voice / AI Queries</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={200}
+                      value={draftConfig.freeVoiceQueryLimit}
+                      onChange={(e) =>
+                        setDraftConfig((c) => ({
+                          ...c,
+                          freeVoiceQueryLimit: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant font-mono text-sm tabular-nums focus:bg-surface-lowest focus:border-primary focus:outline-none"
+                    />
+                  </label>
+                </div>
+
+                <div className="pt-4 border-t border-outline-variant flex flex-col gap-3">
+                  <h3 className="text-sm font-semibold text-on-surface">
+                    Chargeable Feature Gates (Plus / CSC Partner)
+                  </h3>
+
+                  {(
+                    [
+                      {
+                        key: 'gateDocumentScan',
+                        title: 'Gate AI Document Photo/PDF Verification after free limit',
+                        desc: 'Requires Plus or CSC Partner once a citizen uses their monthly free scans.',
+                      },
+                      {
+                        key: 'gateLiveVoice',
+                        title: 'Gate Real-Time Live Voice Assistant',
+                        desc: 'Restricts hands-free streaming voice sessions to paid subscribers.',
+                      },
+                      {
+                        key: 'gateOfficialVerify',
+                        title: 'Gate Live .gov.in Official Rules Verification',
+                        desc: 'Requires paid plan to run grounded live portal rule verification.',
+                      },
+                      {
+                        key: 'gatePrintExport',
+                        title: 'Gate Printable / Exportable CSC Readiness Packet',
+                        desc: 'Requires paid plan to print or export the formatted CSC desk packet.',
+                      },
+                      {
+                        key: 'gateDocumentVault',
+                        title: 'Gate Private Document Vault (Save & Reuse Papers)',
+                        desc: 'Allows Plus & CSC Partner subscribers to save verified document details (Zero-PII) and reuse them across future schemes.',
+                      },
+                    ] as const
+                  ).map((item) => (
+                    <label
+                      key={item.key}
+                      className="flex items-start justify-between gap-4 p-3.5 rounded-[12px] border border-outline-variant bg-surface-low cursor-pointer"
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-xs font-semibold text-on-surface">{item.title}</span>
+                        <span className="text-[11px] text-on-surface-variant">{item.desc}</span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={draftConfig[item.key]}
+                        onChange={(e) =>
+                          setDraftConfig((c) => ({ ...c, [item.key]: e.target.checked }))
+                        }
+                        className="mt-0.5 w-4 h-4 accent-primary cursor-pointer shrink-0"
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between gap-4 pt-2">
+                  <span className="text-[11px] text-on-surface-variant">
+                    {monetizationConfig.updatedAtLabel
+                      ? `Last saved: ${monetizationConfig.updatedAtLabel}`
+                      : 'Using default launch pricing'}
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={savingConfig}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-60 cursor-pointer"
+                  >
+                    {savingConfig && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                    <span>{savingConfig ? 'Saving...' : 'Save Monetization Settings'}</span>
+                  </button>
+                </div>
+              </form>
+
+              <section className="bg-surface-lowest border border-outline-variant rounded-[16px] p-5 sm:p-6 flex flex-col gap-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-headline text-[17px] font-semibold text-on-surface">
+                      Payment Settlement (Bank Payouts) &amp; Email Microservice
+                    </h2>
+                    <p className="text-xs text-on-surface-variant mt-1">
+                      Live status from your Spring Boot backend (<code className="font-mono">GET /api/payments/config</code>). Subscription payments settle directly into your linked Razorpay bank account (T+2 days).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-[12px] border border-outline-variant bg-surface-low p-4 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-on-surface">
+                        <ShieldCheck className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                        <span>Razorpay Payment Gateway (INR)</span>
+                      </div>
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          gatewayStatus.liveMode ? 'text-primary' : 'text-on-warning-container'
+                        }`}
+                      >
+                        {!gatewayStatus.backendReachable
+                          ? 'Backend offline'
+                          : gatewayStatus.liveMode
+                            ? 'Live Mode'
+                            : 'Sandbox Mode'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                      Link your Indian bank account &amp; complete KYC in the Razorpay Dashboard, then set{' '}
+                      <code className="font-mono text-on-surface">RAZORPAY_KEY_ID</code>,{' '}
+                      <code className="font-mono text-on-surface">RAZORPAY_KEY_SECRET</code>, and{' '}
+                      <code className="font-mono text-on-surface">RAZORPAY_WEBHOOK_SECRET</code> on the Spring Boot backend.
+                    </p>
+                    <div className="text-[11px] text-on-surface-variant flex items-center justify-between border-t border-outline-variant pt-2">
+                      <span>Webhook signature check</span>
+                      <span className="font-mono font-semibold text-on-surface">
+                        {gatewayStatus.webhookConfigured ? 'Configured' : 'Not set'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-[12px] border border-outline-variant bg-surface-low p-4 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-on-surface">
+                        <Mail className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                        <span>Async Email Notification Microservice</span>
+                      </div>
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          gatewayStatus.emailMicroservice === 'connected'
+                            ? 'text-primary'
+                            : 'text-on-surface-variant'
+                        }`}
+                      >
+                        {!gatewayStatus.backendReachable
+                          ? 'Backend offline'
+                          : gatewayStatus.emailMicroservice === 'connected'
+                            ? 'Connected'
+                            : gatewayStatus.emailMicroservice === 'unreachable'
+                              ? 'Unreachable'
+                              : 'Not linked'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                      Separate Spring Boot microservice (<code className="font-mono">:8081</code>) delivers rate-limited emails for plan activations, payment failures, refunds, quota alerts (max 1/month), readiness reports (max 3/day), admin grants, and midnight scheme sync digests.
+                    </p>
+                    <div className="text-[11px] text-on-surface-variant flex items-center justify-between border-t border-outline-variant pt-2">
+                      <span>Daily safety caps</span>
+                      <span className="font-mono font-semibold text-on-surface tabular-nums">
+                        {gatewayStatus.maxPerRecipientPerDay}/user · {gatewayStatus.globalSentToday}/{gatewayStatus.maxGlobalPerDay} global
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-on-surface-variant flex items-center justify-between">
+                      <span>Endpoint</span>
+                      <span className="font-mono font-semibold text-on-surface">
+                        POST /internal/notifications/send
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
           )}
         </main>
       </div>

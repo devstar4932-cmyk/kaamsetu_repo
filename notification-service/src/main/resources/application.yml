@@ -1,0 +1,27 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: kaamsetu-notification-service
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.mail.MailSenderAutoConfiguration
+
+kaamsetu:
+  notification:
+    internal-secret: ${INTERNAL_SERVICE_SECRET:}
+    from-address: ${EMAIL_FROM:no-reply@kaamsetu.in}
+    from-name: ${EMAIL_FROM_NAME:KaamSetu Billing}
+    owner-alert-email: ${EMAIL_OWNER_CC:}
+    resend-api-key: ${RESEND_API_KEY:}
+    smtp:
+      host: ${SMTP_HOST:}
+      port: ${SMTP_PORT:587}
+      username: ${SMTP_USERNAME:}
+      password: ${SMTP_PASSWORD:}
+      starttls: ${SMTP_STARTTLS:true}
+      ssl: ${SMTP_SSL:false}
+    limits:
+      global-per-day: ${NOTIFICATION_MAX_GLOBAL_PER_DAY:500}
+      per-recipient-per-day: ${NOTIFICATION_MAX_PER_RECIPIENT_PER_DAY:5}

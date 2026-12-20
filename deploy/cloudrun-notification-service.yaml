@@ -1,0 +1,60 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: kaamsetu-notification-service
+  labels:
+    cloud.googleapis.com/location: asia-south1
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "20"
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      containerConcurrency: 100
+      timeoutSeconds: 60
+      containers:
+        - image: asia-south1-docker.pkg.dev/YOUR_GCP_PROJECT_ID/kaamsetu-images/kaamsetu-notification-service:latest
+          ports:
+            - containerPort: 8081
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - name: PORT
+              value: "8081"
+            - name: EMAIL_FROM
+              value: "no-reply@kaamsetu.in"
+            - name: EMAIL_FROM_NAME
+              value: "KaamSetu Billing"
+            - name: EMAIL_OWNER_CC
+              value: "devstar4932@gcplab.me"
+            - name: NOTIFICATION_MAX_GLOBAL_PER_DAY
+              value: "500"
+            - name: NOTIFICATION_MAX_PER_RECIPIENT_PER_DAY
+              value: "5"
+            - name: INTERNAL_SERVICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: kaamsetu-internal-service-secret
+                  key: latest
+            # Provider Option 1 (Recommended for Cloud Run): Resend HTTPS API
+            - name: RESEND_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kaamsetu-resend-api-key
+                  key: latest
+            # Provider Option 2 (Optional): SMTP (Gmail App Password, AWS SES, Zoho, SendGrid)
+            - name: SMTP_HOST
+              value: ""
+            - name: SMTP_PORT
+              value: "587"
+            - name: SMTP_USERNAME
+              value: ""
+            - name: SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kaamsetu-smtp-password
+                  key: latest

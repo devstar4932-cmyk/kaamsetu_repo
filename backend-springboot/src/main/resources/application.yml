@@ -43,6 +43,14 @@ kaamsetu:
     ai-cache-ttl-seconds: 1800
     verify-ttl-seconds: 3600
     session-ttl-seconds: 86400
+  payments:
+    razorpay-key-id: ${RAZORPAY_KEY_ID:}
+    razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}
+    razorpay-webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    merchant-name: ${PAYMENT_MERCHANT_NAME:KaamSetu}
+  notifications:
+    service-url: ${NOTIFICATION_SERVICE_URL:}
+    internal-secret: ${INTERNAL_SERVICE_SECRET:}
   sync:
     job-secret: ${SYNC_JOB_SECRET:}
     max-new-per-run: 3

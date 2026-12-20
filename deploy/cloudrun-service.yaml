@@ -52,3 +52,24 @@ spec:
                 secretKeyRef:
                   name: kaamsetu-voice-session-secret
                   key: latest
+            # Razorpay Live Payment Collection (UPI, Cards, Netbanking -> settles to your linked bank account)
+            - name: RAZORPAY_KEY_ID
+              value: YOUR_RAZORPAY_KEY_ID
+            - name: RAZORPAY_KEY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: kaamsetu-razorpay-key-secret
+                  key: latest
+            - name: RAZORPAY_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: kaamsetu-razorpay-webhook-secret
+                  key: latest
+            # Standalone Async Email Notification Microservice URL & shared internal auth secret
+            - name: NOTIFICATION_SERVICE_URL
+              value: https://kaamsetu-notification-service-YOUR_HASH-el.a.run.app
+            - name: INTERNAL_SERVICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: kaamsetu-internal-service-secret
+                  key: latest

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Check,
   CreditCard,
   Loader2,
   Lock,
+  Mail,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -19,18 +20,31 @@ import {
   type MonetizationConfig,
   type UserSubscriptionState,
 } from '../utils/monetization';
+import {
+  DEFAULT_PAYMENT_GATEWAY_CONFIG,
+  createPaymentOrder,
+  fetchPaymentGatewayConfig,
+  openRazorpayCheckout,
+  verifyPaymentOrder,
+  type PaymentGatewayConfig,
+} from '../utils/payments';
 
 interface PricingViewProps {
   language: string;
   config: MonetizationConfig;
   subscription: UserSubscriptionState;
   isSignedIn: boolean;
+  userId?: string;
+  userEmail?: string;
+  userName?: string;
   highlightFeature?: string | null;
   onSignIn: () => Promise<void>;
   onActivatePlan: (params: {
     planId: 'plus' | 'csc_partner';
     billingCycle: BillingCycle;
-    paymentMode: 'test_upi' | 'test_card';
+    paymentMode: 'razorpay' | 'test_upi' | 'test_card';
+    verifiedTxId?: string;
+    verifiedAmountInr?: number;
   }) => Promise<{ txId: string }>;
   onDowngradeToFree: () => Promise<void>;
   onNavigate: (view: AppView) => void;
@@ -41,6 +55,9 @@ export function PricingView({
   config,
   subscription,
   isSignedIn,
+  userId,
+  userEmail,
+  userName,
   highlightFeature,
   onSignIn,
   onActivatePlan,
@@ -52,10 +69,23 @@ export function PricingView({
   const [checkoutPlan, setCheckoutPlan] = useState<'plus' | 'csc_partner' | null>(null);
   const [paymentMode, setPaymentMode] = useState<'test_upi' | 'test_card'>('test_upi');
   const [upiId, setUpiId] = useState('');
+  const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfig>(
+    DEFAULT_PAYMENT_GATEWAY_CONFIG
+  );
   const [submitting, setSubmitting] = useState(false);
   const [downgrading, setDowngrading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receiptMsg, setReceiptMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPaymentGatewayConfig().then((cfg) => {
+      if (active) setGatewayConfig(cfg);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const paidActive = isPaidPlan(subscription);
   const plusPrice = getPlanPriceInr('plus', cycle, config);
@@ -75,7 +105,7 @@ export function PricingView({
       await onSignIn();
       return;
     }
-    if (paymentMode === 'test_upi' && upiId.trim().length > 0 && !upiId.includes('@')) {
+    if (!gatewayConfig.liveMode && paymentMode === 'test_upi' && upiId.trim().length > 0 && !upiId.includes('@')) {
       setErrorMsg(s.invalidUpiMsg);
       return;
     }
@@ -83,18 +113,92 @@ export function PricingView({
     setSubmitting(true);
     setErrorMsg(null);
     try {
+      let resolvedMode: 'razorpay' | 'test_upi' | 'test_card' = paymentMode;
+      let verifiedTxId: string | undefined;
+      let verifiedAmountInr: number | undefined;
+      let emailQueued = false;
+
+      if (gatewayConfig.liveMode) {
+        // Production Razorpay flow: server-authoritative order -> Razorpay Checkout -> server HMAC verify -> async email
+        const order = await createPaymentOrder({
+          planId: checkoutPlan,
+          billingCycle: cycle,
+          userId,
+          userEmail,
+          userName,
+        });
+        if (order.mode !== 'razorpay' || !order.keyId) {
+          throw new Error('Razorpay checkout is not configured on the server.');
+        }
+        const rzpRes = await openRazorpayCheckout({
+          keyId: order.keyId,
+          orderId: order.orderId,
+          amountPaise: order.amountPaise,
+          currency: order.currency,
+          merchantName: order.merchantName,
+          description: `${checkoutPlan === 'plus' ? s.plusTitle : s.cscTitle} (${cycle})`,
+          userName,
+          userEmail,
+        });
+        const verified = await verifyPaymentOrder({
+          mode: 'razorpay',
+          orderId: rzpRes.razorpay_order_id,
+          paymentId: rzpRes.razorpay_payment_id,
+          signature: rzpRes.razorpay_signature,
+          planId: checkoutPlan,
+          billingCycle: cycle,
+          paymentMode: 'razorpay',
+          userEmail,
+          userName,
+        });
+        resolvedMode = 'razorpay';
+        verifiedTxId = verified.txId;
+        verifiedAmountInr = verified.amountInr;
+        emailQueued = verified.emailQueued;
+      } else {
+        // Sandbox preview flow: still calls Spring Boot order + verify to trigger the async email microservice when running
+        try {
+          const order = await createPaymentOrder({
+            planId: checkoutPlan,
+            billingCycle: cycle,
+            userId,
+            userEmail,
+            userName,
+          });
+          const verified = await verifyPaymentOrder({
+            mode: 'sandbox',
+            orderId: order.orderId,
+            planId: checkoutPlan,
+            billingCycle: cycle,
+            paymentMode,
+            userEmail,
+            userName,
+          });
+          verifiedTxId = verified.txId;
+          verifiedAmountInr = verified.amountInr;
+          emailQueued = verified.emailQueued;
+        } catch {
+          // Allow Firestore sandbox activation even when running frontend-only preview
+        }
+      }
+
       const res = await onActivatePlan({
         planId: checkoutPlan,
         billingCycle: cycle,
-        paymentMode,
+        paymentMode: resolvedMode,
+        verifiedTxId,
+        verifiedAmountInr,
       });
       setCheckoutPlan(null);
       setUpiId('');
+      const baseReceipt = formatStr(s.activatedReceiptTpl, {
+        plan: checkoutPlan === 'plus' ? s.plusTitle : s.cscTitle,
+        txId: res.txId,
+      });
       setReceiptMsg(
-        formatStr(s.activatedReceiptTpl, {
-          plan: checkoutPlan === 'plus' ? s.plusTitle : s.cscTitle,
-          txId: res.txId,
-        })
+        emailQueued && userEmail
+          ? `${baseReceipt} Confirmation receipt email queued for ${userEmail}.`
+          : baseReceipt
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to activate subscription.');
@@ -464,49 +568,70 @@ export function PricingView({
               </div>
             ) : (
               <form onSubmit={handleConfirmCheckout} className="flex flex-col gap-4">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMode('test_upi')}
-                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-[10px] border text-xs font-semibold cursor-pointer ${
-                      paymentMode === 'test_upi'
-                        ? 'border-primary bg-primary/10 text-primary'
-                        : 'border-outline-variant bg-surface-low text-on-surface-variant'
-                    }`}
-                  >
-                    <Smartphone className="w-4 h-4" aria-hidden="true" />
-                    <span>{s.upiOption}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMode('test_card')}
-                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-[10px] border text-xs font-semibold cursor-pointer ${
-                      paymentMode === 'test_card'
-                        ? 'border-primary bg-primary/10 text-primary'
-                        : 'border-outline-variant bg-surface-low text-on-surface-variant'
-                    }`}
-                  >
-                    <CreditCard className="w-4 h-4" aria-hidden="true" />
-                    <span>{s.cardOption}</span>
-                  </button>
-                </div>
+                {gatewayConfig.liveMode ? (
+                  <div className="rounded-[12px] border border-primary/30 bg-success-container/40 p-3.5 flex flex-col gap-1.5 text-xs text-on-surface">
+                    <div className="flex items-center gap-2 font-semibold text-primary">
+                      <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Razorpay Secure Checkout (UPI · Cards · Netbanking)</span>
+                    </div>
+                    <p className="text-on-surface-variant leading-relaxed">
+                      You will pay securely via Razorpay in INR. Your plan activates instantly after server-side signature verification.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMode('test_upi')}
+                        className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-[10px] border text-xs font-semibold cursor-pointer ${
+                          paymentMode === 'test_upi'
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-outline-variant bg-surface-low text-on-surface-variant'
+                        }`}
+                      >
+                        <Smartphone className="w-4 h-4" aria-hidden="true" />
+                        <span>{s.upiOption}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMode('test_card')}
+                        className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-[10px] border text-xs font-semibold cursor-pointer ${
+                          paymentMode === 'test_card'
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-outline-variant bg-surface-low text-on-surface-variant'
+                        }`}
+                      >
+                        <CreditCard className="w-4 h-4" aria-hidden="true" />
+                        <span>{s.cardOption}</span>
+                      </button>
+                    </div>
 
-                {paymentMode === 'test_upi' && (
-                  <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
-                    <span>{s.upiLabel}</span>
-                    <input
-                      type="text"
-                      value={upiId}
-                      onChange={(e) => setUpiId(e.target.value)}
-                      placeholder="yourname@upi"
-                      className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-sm text-on-surface focus:bg-surface-lowest focus:border-primary focus:outline-none"
-                    />
-                  </label>
+                    {paymentMode === 'test_upi' && (
+                      <label className="flex flex-col gap-1 text-xs font-medium text-on-surface">
+                        <span>{s.upiLabel}</span>
+                        <input
+                          type="text"
+                          value={upiId}
+                          onChange={(e) => setUpiId(e.target.value)}
+                          placeholder="yourname@upi"
+                          className="px-3 py-2 rounded-[10px] bg-surface-low border border-outline-variant text-sm text-on-surface focus:bg-surface-lowest focus:border-primary focus:outline-none"
+                        />
+                      </label>
+                    )}
+
+                    <p className="text-[11px] text-on-surface-variant bg-surface-low border border-outline-variant rounded-[10px] px-3 py-2 leading-relaxed">
+                      {s.sandboxNotice}
+                    </p>
+                  </>
                 )}
 
-                <p className="text-[11px] text-on-surface-variant bg-surface-low border border-outline-variant rounded-[10px] px-3 py-2 leading-relaxed">
-                  {s.sandboxNotice}
-                </p>
+                {userEmail && (
+                  <div className="flex items-center gap-2 text-[11px] text-on-surface-variant">
+                    <Mail className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
+                    <span>Receipt &amp; activation email will be sent to {userEmail}</span>
+                  </div>
+                )}
 
                 <button
                   type="submit"
@@ -517,6 +642,8 @@ export function PricingView({
                   <span>
                     {submitting
                       ? s.activatingBtn
+                      : gatewayConfig.liveMode
+                      ? `Pay ₹${getPlanPriceInr(checkoutPlan, cycle, config)} via Razorpay`
                       : formatStr(s.confirmUnlockBtnTpl, {
                           price: getPlanPriceInr(checkoutPlan, cycle, config),
                         })}

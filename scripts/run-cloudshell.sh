@@ -4,6 +4,7 @@
 #
 # Runs:
 #   - Java 21 Spring Boot Backend : http://127.0.0.1:8080  (pure Spring Boot, no Express)
+#   - Email Notification Service  : http://127.0.0.1:8081  (standalone async email microservice)
 #   - Citizen React JS Web App    : port 3000 (Vite -> proxies /api & /ws to :8080)
 #   - Owner Admin React Web App   : port 3001 (Vite -> proxies /api to :8080)
 #
@@ -30,6 +31,7 @@ fi
 PIDS=()
 DOCKER_BACKEND=""
 DOCKER_REDIS=""
+DOCKER_NOTIFIER=""
 
 cleanup() {
   echo ""
@@ -39,6 +41,9 @@ cleanup() {
   done
   if [[ -n "$DOCKER_BACKEND" ]]; then
     docker rm -f "$DOCKER_BACKEND" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$DOCKER_NOTIFIER" ]]; then
+    docker rm -f "$DOCKER_NOTIFIER" >/dev/null 2>&1 || true
   fi
   if [[ -n "$DOCKER_REDIS" ]]; then
     docker rm -f "$DOCKER_REDIS" >/dev/null 2>&1 || true
@@ -67,12 +72,44 @@ if [[ -z "${REDIS_HOST:-}" ]] && command -v docker >/dev/null 2>&1; then
   done
 fi
 
-# 1. Start Java 21 Spring Boot backend on port 8080
-echo "▶ Starting Java 21 Spring Boot backend on port 8080..."
+# 0.5 Start standalone Java 21 Email Notification Microservice on port 8081
 JAVA_VER=""
 if command -v java >/dev/null 2>&1; then
   JAVA_VER="$(java -version 2>&1 | awk -F[\".] '/version/ {print $2}')"
 fi
+
+export NOTIFICATION_SERVICE_URL="${NOTIFICATION_SERVICE_URL:-http://127.0.0.1:8081}"
+echo "▶ Starting Async Email Notification Microservice on port 8081..."
+if [[ "$JAVA_VER" == "21" ]] && command -v mvn >/dev/null 2>&1; then
+  (
+    cd "$ROOT_DIR/notification-service"
+    PORT=8081 mvn -q spring-boot:run
+  ) &
+  PIDS+=($!)
+elif command -v docker >/dev/null 2>&1; then
+  docker build -t kaamsetu-notifier-cloudshell "$ROOT_DIR/notification-service"
+  DOCKER_NOTIFIER="kaamsetu-notifier-cloudshell-run"
+  docker rm -f "$DOCKER_NOTIFIER" >/dev/null 2>&1 || true
+  docker run --rm --name "$DOCKER_NOTIFIER" \
+    --network=host \
+    -e PORT=8081 \
+    -e INTERNAL_SERVICE_SECRET="${INTERNAL_SERVICE_SECRET:-}" \
+    -e RESEND_API_KEY="${RESEND_API_KEY:-}" \
+    -e SMTP_HOST="${SMTP_HOST:-}" \
+    -e SMTP_PORT="${SMTP_PORT:-587}" \
+    -e SMTP_USERNAME="${SMTP_USERNAME:-}" \
+    -e SMTP_PASSWORD="${SMTP_PASSWORD:-}" \
+    -e EMAIL_FROM="${EMAIL_FROM:-no-reply@kaamsetu.in}" \
+    -e EMAIL_FROM_NAME="${EMAIL_FROM_NAME:-KaamSetu Billing}" \
+    -e EMAIL_OWNER_CC="${EMAIL_OWNER_CC:-}" \
+    -e NOTIFICATION_MAX_GLOBAL_PER_DAY="${NOTIFICATION_MAX_GLOBAL_PER_DAY:-500}" \
+    -e NOTIFICATION_MAX_PER_RECIPIENT_PER_DAY="${NOTIFICATION_MAX_PER_RECIPIENT_PER_DAY:-5}" \
+    kaamsetu-notifier-cloudshell &
+  PIDS+=($!)
+fi
+
+# 1. Start Java 21 Spring Boot backend on port 8080
+echo "▶ Starting Java 21 Spring Boot backend on port 8080..."
 
 if [[ "$JAVA_VER" == "21" ]] && command -v mvn >/dev/null 2>&1; then
   (
@@ -104,6 +141,11 @@ elif command -v docker >/dev/null 2>&1; then
     -e REDIS_PORT="${REDIS_PORT:-6379}" \
     -e REDIS_PASSWORD="${REDIS_PASSWORD:-}" \
     -e REDIS_SSL="${REDIS_SSL:-false}" \
+    -e RAZORPAY_KEY_ID="${RAZORPAY_KEY_ID:-}" \
+    -e RAZORPAY_KEY_SECRET="${RAZORPAY_KEY_SECRET:-}" \
+    -e RAZORPAY_WEBHOOK_SECRET="${RAZORPAY_WEBHOOK_SECRET:-}" \
+    -e NOTIFICATION_SERVICE_URL="${NOTIFICATION_SERVICE_URL}" \
+    -e INTERNAL_SERVICE_SECRET="${INTERNAL_SERVICE_SECRET:-}" \
     "${ADC_ARGS[@]}" \
     kaamsetu-spring-cloudshell &
   PIDS+=($!)
@@ -146,9 +188,10 @@ echo "======================================================================"
 echo " KaamSetu is running in Google Cloud Shell (Spring Boot + React JS)!"
 echo "======================================================================"
 echo " Open Cloud Shell Web Preview -> Change Port:"
-echo "   • Citizen Web App     : Port 3000"
-echo "   • Owner Admin Web App : Port 3001"
-echo "   • Spring Boot API     : Port 8080  (GET /api/health)"
+echo "   • Citizen Web App         : Port 3000"
+echo "   • Owner Admin Web App     : Port 3001"
+echo "   • Spring Boot API         : Port 8080  (GET /api/health)"
+echo "   • Email Notification Svc  : Port 8081  (GET /health)"
 echo ""
 echo " Press Ctrl+C to stop all services."
 echo "======================================================================"

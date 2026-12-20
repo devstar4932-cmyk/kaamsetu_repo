@@ -1,12 +1,13 @@
 # ==============================================================================
 # KaamSetu Independently Scalable Stack (Java 21 Spring Boot + React JS + React Native)
 #
-# 1. Default split stack (Java 21 Spring Boot API + Citizen React Web + Owner Admin React Web):
+# 1. Default split stack (Java 21 Spring Boot API + Email Microservice + Citizen + Owner Admin):
 #      docker compose up --build
-#    - Spring Boot Backend API: http://localhost:8080  (Java 21 + Cloud Firestore + Gemini)
-#    - Citizen Web App:         http://localhost:3000  (React JS / Nginx -> :8080)
-#    - Owner Admin Web App:     http://localhost:3001  (React JS / Nginx -> :8080)
-#    - Mobile App:              cd mobile-react-native && npx expo start (-> :8080)
+#    - Spring Boot Backend API:   http://localhost:8080  (Java 21 + Cloud Firestore + Gemini + Razorpay)
+#    - Email Notification Service:http://localhost:8081  (Java 21 Async Email Microservice)
+#    - Citizen Web App:           http://localhost:3000  (React JS / Nginx -> :8080)
+#    - Owner Admin Web App:       http://localhost:3001  (React JS / Nginx -> :8080)
+#    - Mobile App:                cd mobile-react-native && npx expo start (-> :8080)
 #
 # 2. Optional single-container Cloud Run unified build (Citizen SPA inside Spring Boot):
 #      docker compose --profile cloudrun up --build
@@ -46,6 +47,42 @@ services:
     networks:
       - kaamsetu-net
 
+  notification-service:
+    build:
+      context: ./notification-service
+      dockerfile: Dockerfile
+    image: kaamsetu-notification-service:local
+    container_name: kaamsetu-notification-service
+    ports:
+      - "${NOTIFICATION_PORT:-8081}:8081"
+    environment:
+      PORT: "8081"
+      INTERNAL_SERVICE_SECRET: "${INTERNAL_SERVICE_SECRET:-}"
+      RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USERNAME: "${SMTP_USERNAME:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      EMAIL_FROM: "${EMAIL_FROM:-no-reply@kaamsetu.in}"
+      EMAIL_FROM_NAME: "${EMAIL_FROM_NAME:-KaamSetu Billing}"
+      EMAIL_OWNER_CC: "${EMAIL_OWNER_CC:-}"
+      NOTIFICATION_MAX_GLOBAL_PER_DAY: "${NOTIFICATION_MAX_GLOBAL_PER_DAY:-500}"
+      NOTIFICATION_MAX_PER_RECIPIENT_PER_DAY: "${NOTIFICATION_MAX_PER_RECIPIENT_PER_DAY:-5}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
+    networks:
+      - kaamsetu-net
+
   backend:
     build:
       context: ./backend-springboot
@@ -54,6 +91,8 @@ services:
     container_name: kaamsetu-backend
     depends_on:
       redis:
+        condition: service_healthy
+      notification-service:
         condition: service_healthy
     ports:
       - "${BACKEND_PORT:-8080}:8080"
@@ -69,6 +108,11 @@ services:
       REDIS_PORT: "${REDIS_PORT:-6379}"
       REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
       REDIS_SSL: "${REDIS_SSL:-false}"
+      RAZORPAY_KEY_ID: "${RAZORPAY_KEY_ID:-}"
+      RAZORPAY_KEY_SECRET: "${RAZORPAY_KEY_SECRET:-}"
+      RAZORPAY_WEBHOOK_SECRET: "${RAZORPAY_WEBHOOK_SECRET:-}"
+      NOTIFICATION_SERVICE_URL: "${NOTIFICATION_SERVICE_URL:-http://notification-service:8081}"
+      INTERNAL_SERVICE_SECRET: "${INTERNAL_SERVICE_SECRET:-}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:5173}"
       GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS:-}"
     healthcheck:
@@ -173,6 +217,11 @@ services:
       REDIS_PORT: "${REDIS_PORT:-6379}"
       REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
       REDIS_SSL: "${REDIS_SSL:-false}"
+      RAZORPAY_KEY_ID: "${RAZORPAY_KEY_ID:-}"
+      RAZORPAY_KEY_SECRET: "${RAZORPAY_KEY_SECRET:-}"
+      RAZORPAY_WEBHOOK_SECRET: "${RAZORPAY_WEBHOOK_SECRET:-}"
+      NOTIFICATION_SERVICE_URL: "${NOTIFICATION_SERVICE_URL:-http://notification-service:8081}"
+      INTERNAL_SERVICE_SECRET: "${INTERNAL_SERVICE_SECRET:-}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:8082,http://localhost:3001}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health >/dev/null || exit 1"]

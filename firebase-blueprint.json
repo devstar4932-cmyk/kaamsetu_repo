@@ -247,7 +247,7 @@
         "billingCycle": { "type": "string", "enum": ["monthly", "yearly"] },
         "status": { "type": "string", "enum": ["active", "cancelled"] },
         "amountInr": { "type": "integer" },
-        "paymentMode": { "type": "string", "enum": ["free", "test_upi", "test_card", "admin_grant"] },
+        "paymentMode": { "type": "string", "enum": ["free", "razorpay", "test_upi", "test_card", "admin_grant"] },
         "docScansUsed": { "type": "integer" },
         "voiceQueriesUsed": { "type": "integer" },
         "officialChecksUsed": { "type": "integer" },
@@ -314,7 +314,7 @@
         "planId": { "type": "string", "enum": ["plus", "csc_partner"] },
         "billingCycle": { "type": "string", "enum": ["monthly", "yearly"] },
         "amountInr": { "type": "integer" },
-        "paymentMode": { "type": "string", "enum": ["test_upi", "test_card", "admin_grant"] },
+        "paymentMode": { "type": "string", "enum": ["razorpay", "test_upi", "test_card", "admin_grant"] },
         "status": { "type": "string", "enum": ["succeeded", "refunded"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },

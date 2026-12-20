@@ -118,6 +118,7 @@ async function loadUserSubscription(uid: string): Promise<UserSubscriptionState>
     const billingCycle: BillingCycle = d.billingCycle === 'yearly' ? 'yearly' : 'monthly';
     const status = d.status === 'cancelled' ? 'cancelled' : 'active';
     const paymentMode: PaymentMode =
+      d.paymentMode === 'razorpay' ||
       d.paymentMode === 'test_upi' ||
       d.paymentMode === 'test_card' ||
       d.paymentMode === 'admin_grant'
@@ -236,7 +237,9 @@ export async function loadAdminAnalyticsData(): Promise<{
       billingCycle: d.billingCycle === 'yearly' ? 'yearly' : 'monthly',
       amountInr: Number(d.amountInr) || 0,
       paymentMode:
-        d.paymentMode === 'test_card' || d.paymentMode === 'admin_grant'
+        d.paymentMode === 'razorpay' ||
+        d.paymentMode === 'test_card' ||
+        d.paymentMode === 'admin_grant'
           ? d.paymentMode
           : 'test_upi',
       status: d.status === 'refunded' ? 'refunded' : 'succeeded',

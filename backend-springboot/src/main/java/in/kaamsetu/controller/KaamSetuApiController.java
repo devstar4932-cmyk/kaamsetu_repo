@@ -3,6 +3,8 @@ package in.kaamsetu.controller;
 import com.fasterxml.jackson.core.type.TypeReference;
 import in.kaamsetu.service.DocumentStorageService;
 import in.kaamsetu.service.GeminiService;
+import in.kaamsetu.service.NotificationClientService;
+import in.kaamsetu.service.PaymentService;
 import in.kaamsetu.service.RedisCacheService;
 import in.kaamsetu.service.SchemeCatalogService;
 import in.kaamsetu.service.SchemeSyncScheduler;
@@ -47,6 +49,8 @@ public class KaamSetuApiController {
   private final SessionPersistenceService sessionPersistenceService;
   private final DocumentStorageService documentStorageService;
   private final RedisCacheService redisCacheService;
+  private final PaymentService paymentService;
+  private final NotificationClientService notificationClientService;
   private final String syncJobSecret;
 
   public KaamSetuApiController(
@@ -58,6 +62,8 @@ public class KaamSetuApiController {
       SessionPersistenceService sessionPersistenceService,
       DocumentStorageService documentStorageService,
       RedisCacheService redisCacheService,
+      PaymentService paymentService,
+      NotificationClientService notificationClientService,
       @Value("${kaamsetu.sync.job-secret:}") String syncJobSecret) {
     this.geminiService = geminiService;
     this.schemeCatalogService = schemeCatalogService;
@@ -67,6 +73,8 @@ public class KaamSetuApiController {
     this.sessionPersistenceService = sessionPersistenceService;
     this.documentStorageService = documentStorageService;
     this.redisCacheService = redisCacheService;
+    this.paymentService = paymentService;
+    this.notificationClientService = notificationClientService;
     this.syncJobSecret = syncJobSecret == null ? "" : syncJobSecret.trim();
   }
 
@@ -83,6 +91,8 @@ public class KaamSetuApiController {
     status.put("redis", redisCacheService.status());
     status.put(
         "rateLimiter", redisCacheService.isConnected() ? "redis-distributed" : "local-memory");
+    status.put("paymentGateway", paymentService.isLiveMode() ? "razorpay-live" : "sandbox");
+    status.put("notificationService", notificationClientService.status());
     status.put("documentStorage", documentStorageService.isGcsActive() ? "gcs-transient" : "transient-memory");
     return status;
   }

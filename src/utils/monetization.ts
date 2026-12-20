@@ -1,6 +1,6 @@
 export type PlanId = 'free' | 'plus' | 'csc_partner';
 export type BillingCycle = 'monthly' | 'yearly';
-export type PaymentMode = 'free' | 'test_upi' | 'test_card' | 'admin_grant';
+export type PaymentMode = 'free' | 'razorpay' | 'test_upi' | 'test_card' | 'admin_grant';
 
 export type GatedFeature =
   | 'document_scan'
@@ -58,7 +58,7 @@ export interface BillingLedgerRecord {
   planId: 'plus' | 'csc_partner';
   billingCycle: BillingCycle;
   amountInr: number;
-  paymentMode: 'test_upi' | 'test_card' | 'admin_grant';
+  paymentMode: 'razorpay' | 'test_upi' | 'test_card' | 'admin_grant';
   status: 'succeeded' | 'refunded';
   createdAtIso?: string;
 }

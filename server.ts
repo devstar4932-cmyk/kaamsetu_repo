@@ -253,6 +253,86 @@ async function startServer() {
     });
   });
 
+  // Preview-only fallback when running without Spring Boot (:8080) in AI Studio sandbox
+  app.get('/api/payments/config', (_req: Request, res: Response) => {
+    res.json({
+      gateway: 'razorpay',
+      liveMode: false,
+      sandboxEnabled: true,
+      keyId: '',
+      currency: 'INR',
+      merchantName: 'KaamSetu',
+      webhookConfigured: false,
+      emailMicroservice: 'not-configured',
+      notificationLimits: {
+        maxGlobalPerDay: 500,
+        maxPerRecipientPerDay: 5,
+        globalSentToday: 0,
+        globalRemainingToday: 500,
+        suppressedToday: 0,
+      },
+    });
+  });
+
+  app.post('/api/payments/create-order', (req: Request, res: Response) => {
+    const planId = req.body?.planId === 'csc_partner' ? 'csc_partner' : 'plus';
+    const billingCycle = req.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    const amountInr =
+      planId === 'csc_partner'
+        ? billingCycle === 'yearly'
+          ? 2499
+          : 299
+        : billingCycle === 'yearly'
+          ? 399
+          : 49;
+    const orderId = `order_sandbox_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    res.json({
+      mode: 'sandbox',
+      gateway: 'razorpay',
+      orderId,
+      amountInr,
+      amountPaise: amountInr * 100,
+      currency: 'INR',
+      merchantName: 'KaamSetu',
+      planId,
+      billingCycle,
+    });
+  });
+
+  app.post('/api/payments/verify', (req: Request, res: Response) => {
+    const planId = req.body?.planId === 'csc_partner' ? 'csc_partner' : 'plus';
+    const billingCycle = req.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    const orderId = typeof req.body?.orderId === 'string' ? req.body.orderId : '';
+    if (!orderId.startsWith('order_sandbox_')) {
+      res.status(400).json({ error: 'Invalid sandbox order ID.' });
+      return;
+    }
+    const amountInr =
+      planId === 'csc_partner'
+        ? billingCycle === 'yearly'
+          ? 2499
+          : 299
+        : billingCycle === 'yearly'
+          ? 399
+          : 49;
+    const paymentMode = req.body?.paymentMode === 'test_card' ? 'test_card' : 'test_upi';
+    res.json({
+      verified: true,
+      mode: 'sandbox',
+      txId: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      orderId,
+      planId,
+      billingCycle,
+      amountInr,
+      paymentMode,
+      emailQueued: false,
+    });
+  });
+
+  app.post('/api/notifications/:kind', (_req: Request, res: Response) => {
+    res.json({ queued: false, service: 'not-configured' });
+  });
+
   // Backend Scheme Catalog API (all 43 Central + 28 States + 8 UTs schemes served from server)
   app.get('/api/schemes', (req: Request, res: Response) => {
     const level = typeof req.query.level === 'string' ? req.query.level.toLowerCase() : 'all';

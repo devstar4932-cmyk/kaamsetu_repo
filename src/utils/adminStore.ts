@@ -87,6 +87,7 @@ export async function loadUserSubscription(uid: string): Promise<UserSubscriptio
     const billingCycle: BillingCycle = d.billingCycle === 'yearly' ? 'yearly' : 'monthly';
     const status = d.status === 'cancelled' ? 'cancelled' : 'active';
     const paymentMode: PaymentMode =
+      d.paymentMode === 'razorpay' ||
       d.paymentMode === 'test_upi' ||
       d.paymentMode === 'test_card' ||
       d.paymentMode === 'admin_grant'
@@ -206,7 +207,9 @@ export async function upsertUserAnalyticsProfile(params: {
 export async function activateSubscriptionCheckout(params: {
   planId: 'plus' | 'csc_partner';
   billingCycle: BillingCycle;
-  paymentMode: 'test_upi' | 'test_card';
+  paymentMode: 'razorpay' | 'test_upi' | 'test_card';
+  verifiedTxId?: string;
+  verifiedAmountInr?: number;
   config: MonetizationConfig;
   currentSub: UserSubscriptionState;
   language: string;
@@ -218,7 +221,10 @@ export async function activateSubscriptionCheckout(params: {
     throw new Error('Please sign in with Google to activate your subscription.');
   }
 
-  const amountInr = getPlanPriceInr(params.planId, params.billingCycle, params.config);
+  const amountInr =
+    typeof params.verifiedAmountInr === 'number' && params.verifiedAmountInr > 0
+      ? Math.round(params.verifiedAmountInr)
+      : getPlanPriceInr(params.planId, params.billingCycle, params.config);
   const nextSub: UserSubscriptionState = {
     ...normalizeSubscriptionForMonth(params.currentSub),
     planId: params.planId,
@@ -230,7 +236,14 @@ export async function activateSubscriptionCheckout(params: {
 
   await saveUserSubscription(user.uid, nextSub);
 
-  const txId = `tx_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const sanitizedTx = (params.verifiedTxId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .slice(0, 120);
+  const txId =
+    sanitizedTx.length >= 4
+      ? sanitizedTx
+      : `tx_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const customerLabel = sanitizeDisplayLabel(user.displayName, user.email);
   try {
     await setDoc(doc(db, 'billing_ledger', txId), {

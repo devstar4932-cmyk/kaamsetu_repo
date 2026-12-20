@@ -1,8 +1,12 @@
 package in.kaamsetu.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,28 +15,35 @@ import org.springframework.stereotype.Component;
 
 /**
  * Daily midnight IST (00:00 Asia/Kolkata) token-optimized scheme discovery scheduler.
- * Sends only compact existing scheme slugs to Gemini with Google Search grounding,
- * discovers up to maxNew newly launched or missed Indian government schemes,
- * persists them into Cloud Firestore DB, and updates sync_meta/catalog.
+ * Uses a Redis daily lock so multi-replica Cloud Run instances execute only once per day,
+ * sends compact existing scheme slugs to Gemini with Google Search grounding,
+ * persists newly discovered schemes into Cloud Firestore DB, and emails a digest to the owner.
  */
 @Component
 public class SchemeSyncScheduler {
 
   private static final Logger log = LoggerFactory.getLogger(SchemeSyncScheduler.class);
+  private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
   private final SchemeCatalogService catalogService;
   private final GeminiService geminiService;
   private final SchemeVectorService vectorService;
+  private final RedisCacheService redisCacheService;
+  private final NotificationClientService notificationClientService;
   private final int defaultMaxNew;
 
   public SchemeSyncScheduler(
       SchemeCatalogService catalogService,
       GeminiService geminiService,
       SchemeVectorService vectorService,
+      RedisCacheService redisCacheService,
+      NotificationClientService notificationClientService,
       @Value("${kaamsetu.sync.max-new-per-run:3}") int defaultMaxNew) {
     this.catalogService = catalogService;
     this.geminiService = geminiService;
     this.vectorService = vectorService;
+    this.redisCacheService = redisCacheService;
+    this.notificationClientService = notificationClientService;
     this.defaultMaxNew = Math.max(1, Math.min(3, defaultMaxNew));
   }
 
@@ -45,13 +56,35 @@ public class SchemeSyncScheduler {
       log.info("Skipping scheduled midnight IST scheme sync: GEMINI_API_KEY not configured.");
       return;
     }
+    String lockKey = "sync:midnight:" + LocalDate.now(IST);
+    if (redisCacheService.getJson(lockKey, new TypeReference<Map<String, Object>>() {}).isPresent()) {
+      log.info("Skipping duplicate midnight IST scheme sync: already completed by another replica.");
+      return;
+    }
+    redisCacheService.putJson(lockKey, Map.of("startedAt", System.currentTimeMillis()), 600);
+
     try {
       Map<String, Object> report = runNightlyDeltaSync(null, defaultMaxNew, "scheduled-midnight-ist");
+      int added = report.get("addedCount") instanceof Number n ? n.intValue() : 0;
+      int total = report.get("totalSchemes") instanceof Number n ? n.intValue() : catalogService.count();
       log.info(
           "Midnight IST scheme sync complete: added={} total={} slugsSent={}",
-          report.get("addedCount"),
-          report.get("totalSchemes"),
+          added,
+          total,
           report.get("promptSlugsSent"));
+      if (added > 0) {
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> addedList =
+            (List<Map<String, Object>>) report.getOrDefault("newSchemes", List.of());
+        String names =
+            addedList.stream()
+                .map(s -> String.valueOf(s.getOrDefault("shortName", s.getOrDefault("name", "Scheme"))))
+                .collect(Collectors.joining(", "));
+        notificationClientService.notifySchemeSyncDigestAsync(
+            added,
+            total,
+            "Newly added schemes: " + names + ". Vector index and Firestore catalog updated automatically.");
+      }
     } catch (Exception ex) {
       log.warn("Scheduled midnight IST scheme sync failed: {}", ex.getMessage());
     }

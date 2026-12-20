@@ -439,7 +439,7 @@ service cloud.firestore {
         && data.amountInr <= 500000
         && data.paymentMode is string
         && data.paymentMode.size() <= 24
-        && data.paymentMode in ['free', 'test_upi', 'test_card', 'admin_grant']
+        && data.paymentMode in ['free', 'razorpay', 'test_upi', 'test_card', 'admin_grant']
         && data.docScansUsed is int
         && data.docScansUsed >= 0
         && data.docScansUsed <= 100000
@@ -569,7 +569,7 @@ service cloud.firestore {
         && data.amountInr <= 500000
         && data.paymentMode is string
         && data.paymentMode.size() <= 24
-        && data.paymentMode in ['test_upi', 'test_card', 'admin_grant']
+        && data.paymentMode in ['razorpay', 'test_upi', 'test_card', 'admin_grant']
         && data.status is string
         && data.status.size() <= 16
         && data.status in ['succeeded', 'refunded']
