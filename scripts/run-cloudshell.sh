@@ -36,6 +36,62 @@ if [[ -z "${GEMINI_API_KEY:-}" ]]; then
   echo "   (Schemes catalog will still load, but AI voice/scan/live-search require GEMINI_API_KEY.)"
 fi
 
+# Best-effort: authorize cloudshell.dev in Firebase Auth (non-destructive GET + append + PATCH)
+ensure_cloudshell_auth_domain() {
+  if ! command -v gcloud >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
+    return 0
+  fi
+  local token
+  token="$(gcloud auth print-access-token 2>/dev/null || true)"
+  if [[ -z "$token" ]]; then
+    return 0
+  fi
+
+  local api_url="https://identitytoolkit.googleapis.com/admin/v2/projects/${GCP_PROJECT_ID}/config"
+  local current_json
+  current_json="$(curl -fsS -H "Authorization: Bearer ${token}" -H "x-goog-user-project: ${GCP_PROJECT_ID}" "${api_url}" 2>/dev/null || true)"
+  if [[ -z "$current_json" ]]; then
+    echo "ℹ️  Could not inspect Firebase Auth domains via gcloud; if Google Sign-In shows auth/unauthorized-domain, add \"cloudshell.dev\" at:"
+    echo "   https://console.firebase.google.com/project/${GCP_PROJECT_ID}/authentication/settings"
+    return 0
+  fi
+
+  local patch_payload=""
+  local rc=0
+  patch_payload="$(CURRENT_JSON="$current_json" node -e '
+    const data = JSON.parse(process.env.CURRENT_JSON || "{}");
+    const list = Array.isArray(data.authorizedDomains) ? data.authorizedDomains : null;
+    if (!list) process.exit(2);
+    if (list.includes("cloudshell.dev")) process.exit(10);
+    const updated = [...new Set([...list, "cloudshell.dev"])];
+    process.stdout.write(JSON.stringify({ authorizedDomains: updated }));
+  ' 2>/dev/null)" || rc=$?
+
+  if [[ "$rc" -eq 10 ]]; then
+    echo "✅ Firebase Auth already authorizes \"cloudshell.dev\" (${GCP_PROJECT_ID})."
+    return 0
+  fi
+  if [[ "$rc" -ne 0 || -z "$patch_payload" ]]; then
+    echo "ℹ️  Add \"cloudshell.dev\" to Firebase Auth → Settings → Authorized domains if sign-in is blocked:"
+    echo "   https://console.firebase.google.com/project/${GCP_PROJECT_ID}/authentication/settings"
+    return 0
+  fi
+
+  if curl -fsS -X PATCH \
+    -H "Authorization: Bearer ${token}" \
+    -H "x-goog-user-project: ${GCP_PROJECT_ID}" \
+    -H "Content-Type: application/json" \
+    -d "$patch_payload" \
+    "${api_url}?updateMask=authorizedDomains" >/dev/null 2>&1; then
+    echo "✅ Added \"cloudshell.dev\" to Firebase Auth Authorized Domains (${GCP_PROJECT_ID})."
+  else
+    echo "⚠️  Could not auto-add \"cloudshell.dev\" via gcloud. Add it manually at:"
+    echo "   https://console.firebase.google.com/project/${GCP_PROJECT_ID}/authentication/settings"
+  fi
+}
+
+ensure_cloudshell_auth_domain
+
 PIDS=()
 DOCKER_BACKEND=""
 DOCKER_REDIS=""

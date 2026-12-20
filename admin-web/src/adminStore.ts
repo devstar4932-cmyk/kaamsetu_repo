@@ -332,3 +332,173 @@ export async function adminUpdateLedgerStatus(
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
+
+export async function loadPerUserSubcollectionsForExport(userIds: string[]): Promise<{
+  subscriptions: Array<{
+    ownerId: string;
+    planId: string;
+    billingCycle: string;
+    status: string;
+    amountInr: number;
+    paymentMode: string;
+    docScansUsed: number;
+    voiceQueriesUsed: number;
+    officialChecksUsed: number;
+    usageMonth: string;
+    updatedAtIso?: string;
+  }>;
+  sessions: Array<{
+    ownerId: string;
+    schemeId: string;
+    schemeName: string;
+    language: string;
+    answers: Record<string, number>;
+    docConfirmed: boolean;
+    docSummary?: string;
+    readyCount: number;
+    totalCount: number;
+    status: string;
+    updatedAtIso?: string;
+  }>;
+  savedDocuments: Array<{
+    id: string;
+    ownerId: string;
+    docLabel: string;
+    docCategory: string;
+    fileName: string;
+    fileSize: string;
+    mimeType: string;
+    schemeId: string;
+    schemeName: string;
+    excerptTitle: string;
+    excerptLines: string[];
+    fields: Array<Record<string, unknown>>;
+    updatedAtIso?: string;
+  }>;
+}> {
+  const adminUser = auth.currentUser;
+  if (!adminUser || !adminUser.emailVerified) {
+    throw new Error('Owner admin authentication required.');
+  }
+
+  const subscriptions: Array<{
+    ownerId: string;
+    planId: string;
+    billingCycle: string;
+    status: string;
+    amountInr: number;
+    paymentMode: string;
+    docScansUsed: number;
+    voiceQueriesUsed: number;
+    officialChecksUsed: number;
+    usageMonth: string;
+    updatedAtIso?: string;
+  }> = [];
+  const sessions: Array<{
+    ownerId: string;
+    schemeId: string;
+    schemeName: string;
+    language: string;
+    answers: Record<string, number>;
+    docConfirmed: boolean;
+    docSummary?: string;
+    readyCount: number;
+    totalCount: number;
+    status: string;
+    updatedAtIso?: string;
+  }> = [];
+  const savedDocuments: Array<{
+    id: string;
+    ownerId: string;
+    docLabel: string;
+    docCategory: string;
+    fileName: string;
+    fileSize: string;
+    mimeType: string;
+    schemeId: string;
+    schemeName: string;
+    excerptTitle: string;
+    excerptLines: string[];
+    fields: Array<Record<string, unknown>>;
+    updatedAtIso?: string;
+  }> = [];
+
+  const boundedIds = userIds.filter((id) => /^[a-zA-Z0-9_-]{1,128}$/.test(id)).slice(0, 100);
+  const CONCURRENCY = 5;
+
+  for (let i = 0; i < boundedIds.length; i += CONCURRENCY) {
+    const batch = boundedIds.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (uid) => {
+        const [subRes, sessRes, vaultRes] = await Promise.allSettled([
+          getDoc(doc(db, 'users', uid, 'subscription', 'current')),
+          getDocs(query(collection(db, 'users', uid, 'sessions'), limit(25))),
+          getDocs(query(collection(db, 'users', uid, 'saved_documents'), limit(30))),
+        ]);
+
+        if (subRes.status === 'fulfilled' && subRes.value.exists()) {
+          const d = subRes.value.data();
+          const updatedAt = d.updatedAt?.toDate ? d.updatedAt.toDate() : null;
+          subscriptions.push({
+            ownerId: uid,
+            planId: String(d.planId || 'free'),
+            billingCycle: String(d.billingCycle || 'monthly'),
+            status: String(d.status || 'active'),
+            amountInr: Number(d.amountInr) || 0,
+            paymentMode: String(d.paymentMode || 'free'),
+            docScansUsed: Number(d.docScansUsed) || 0,
+            voiceQueriesUsed: Number(d.voiceQueriesUsed) || 0,
+            officialChecksUsed: Number(d.officialChecksUsed) || 0,
+            usageMonth: String(d.usageMonth || getCurrentUsageMonth()),
+            updatedAtIso: updatedAt ? updatedAt.toISOString() : undefined,
+          });
+        }
+
+        if (sessRes.status === 'fulfilled') {
+          sessRes.value.forEach((docSnap) => {
+            const d = docSnap.data();
+            const updatedAt = d.updatedAt?.toDate ? d.updatedAt.toDate() : null;
+            sessions.push({
+              ownerId: uid,
+              schemeId: String(d.schemeId || docSnap.id),
+              schemeName: String(d.schemeName || d.schemeId || docSnap.id),
+              language: String(d.language || 'en'),
+              answers: typeof d.answers === 'object' && d.answers ? d.answers : {},
+              docConfirmed: Boolean(d.docConfirmed),
+              docSummary: typeof d.docSummary === 'string' ? d.docSummary : undefined,
+              readyCount: Number(d.readyCount) || 0,
+              totalCount: Number(d.totalCount) || 0,
+              status: String(d.status || 'in_progress'),
+              updatedAtIso: updatedAt ? updatedAt.toISOString() : undefined,
+            });
+          });
+        }
+
+        if (vaultRes.status === 'fulfilled') {
+          vaultRes.value.forEach((docSnap) => {
+            const d = docSnap.data();
+            const updatedAt = d.updatedAt?.toDate ? d.updatedAt.toDate() : null;
+            savedDocuments.push({
+              id: String(d.id || docSnap.id),
+              ownerId: uid,
+              docLabel: String(d.docLabel || 'Saved Document'),
+              docCategory: String(d.docCategory || 'identity_other'),
+              fileName: String(d.fileName || 'document.pdf'),
+              fileSize: String(d.fileSize || '120 KB'),
+              mimeType: String(d.mimeType || 'application/pdf'),
+              schemeId: String(d.schemeId || 'general'),
+              schemeName: String(d.schemeName || 'General'),
+              excerptTitle: String(d.excerptTitle || 'SAVED EXTRACT'),
+              excerptLines: Array.isArray(d.excerptLines) ? d.excerptLines.map(String) : [],
+              fields: Array.isArray(d.fields) ? d.fields : [],
+              updatedAtIso: updatedAt ? updatedAt.toISOString() : undefined,
+            });
+          });
+        }
+      })
+    );
+  }
+
+  return { subscriptions, sessions, savedDocuments };
+}
+

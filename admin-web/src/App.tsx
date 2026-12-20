@@ -7,6 +7,7 @@ import {
   Copy,
   CreditCard,
   Database,
+  Download,
   ExternalLink,
   Layers,
   Loader2,
@@ -70,9 +71,10 @@ import {
   syncLocalVectorsToFirestore,
   type SchemeVectorRecord,
 } from './vectorIndex';
+import DbExportSection from './DbExportSection';
 import { INDIAN_STATES, type GroundedSource, type SchemeDefinition } from './types';
 
-type AdminTab = 'overview' | 'users' | 'catalog' | 'monetization';
+type AdminTab = 'overview' | 'users' | 'catalog' | 'monetization' | 'export';
 
 export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -719,6 +721,7 @@ export default function App() {
     { id: 'users', label: 'Users & Plans', Icon: Users },
     { id: 'catalog', label: 'Scheme Catalog & Sync', Icon: Database },
     { id: 'monetization', label: 'Pricing & Feature Gates', Icon: Sliders },
+    { id: 'export', label: 'DB Export & Migration', Icon: Download },
   ];
 
   const activeTabLabel = navItems.find((n) => n.id === activeTab)?.label || 'Overview';
@@ -1791,6 +1794,18 @@ export default function App() {
                 </div>
               </section>
             </div>
+          )}
+
+          {/* TAB 5: DB EXPORT & POSTGRESQL / PGVECTOR MIGRATION */}
+          {activeTab === 'export' && (
+            <DbExportSection
+              schemes={schemes}
+              vectors={[...vectorMap.values()]}
+              users={users}
+              ledger={ledger}
+              monetizationConfig={monetizationConfig}
+              syncMeta={syncMeta}
+            />
           )}
         </main>
       </div>

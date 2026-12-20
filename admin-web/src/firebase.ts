@@ -13,7 +13,7 @@ const resolvedConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || defaultConfig.appId,
 };
 
-const firestoreDatabaseId =
+export const firestoreDatabaseId =
   import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || defaultConfig.firestoreDatabaseId;
 
 export const firebaseProjectId = resolvedConfig.projectId;
