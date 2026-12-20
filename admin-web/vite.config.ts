@@ -40,9 +40,21 @@ export default defineConfig(async (): Promise<UserConfig> => {
         '/api': {
           target: apiTarget,
           changeOrigin: true,
+          timeout: 120000,
+          proxyTimeout: 120000,
           configure: (proxy) => {
             proxy.on('proxyReq', (proxyReq) => {
               proxyReq.setHeader('origin', 'http://localhost:3001');
+            });
+            proxy.on('error', (err, _req, res) => {
+              if ('writeHead' in res && !res.headersSent) {
+                res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(
+                  JSON.stringify({
+                    error: `Admin /api proxy could not reach backend at ${apiTarget} (${err.message}). Confirm the backend is running on port 8080 or 3000.`,
+                  })
+                );
+              }
             });
           },
         },

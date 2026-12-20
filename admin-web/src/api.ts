@@ -102,8 +102,6 @@ export function getApiCandidateBases(): string[] {
     } else if (port === '3001' || port === '4173' || port === '5173') {
       candidates.push(`${protocol}//${hostname}:3000`);
       candidates.push(`${protocol}//${hostname}:8080`);
-    } else {
-      candidates.push(...deriveCloudShellApiCandidates({ protocol, hostname }));
     }
   }
 
@@ -117,6 +115,29 @@ function isIdempotentMethod(method?: string): boolean {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function isRemoteHttpsTargetingLocalhost(
+  targetBase: string,
+  locationLike?: { protocol: string; hostname: string }
+): boolean {
+  const loc =
+    locationLike ||
+    (typeof window !== 'undefined'
+      ? { protocol: window.location.protocol, hostname: window.location.hostname }
+      : undefined);
+  if (!loc || loc.protocol !== 'https:') return false;
+  if (loc.hostname === 'localhost' || loc.hostname === '127.0.0.1') return false;
+  if (!targetBase) return false;
+  try {
+    const parsed = new URL(targetBase);
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    );
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchAdminApi(path: string, init?: RequestInit): Promise<Response> {
@@ -165,6 +186,19 @@ export async function fetchAdminApi(path: string, init?: RequestInit): Promise<R
 
   const triedList = bases.map((b) => b || 'same-origin (/api)').join(', ');
   const detail = lastNetworkErr instanceof Error ? lastNetworkErr.message : 'Network error';
+  const hasRemoteLocalhostMismatch = bases.some((b) => isRemoteHttpsTargetingLocalhost(b));
+  const isCloudShellHost =
+    typeof window !== 'undefined' && /\.cloudshell\.dev$/i.test(window.location.hostname);
+  if (hasRemoteLocalhostMismatch) {
+    throw new Error(
+      `Backend API unreachable (${detail}) for ${method} ${cleanPath}. Tried: ${triedList}. This Admin page is on HTTPS, so your browser cannot reach a local http://localhost URL. Click "Use Auto" to use same-origin (/api) on this server, or enter your HTTPS backend URL.`
+    );
+  }
+  if (isCloudShellHost) {
+    throw new Error(
+      `Backend API unreachable (${detail}) for ${method} ${cleanPath}. Tried: ${triedList}. In Cloud Shell, check that the backend is running on port 8080 or 3000, refresh this Web Preview tab (in case the preview session expired), or open /admin/ on port 3000 directly.`
+    );
+  }
   throw new Error(
     `Backend API unreachable (${detail}) for ${method} ${cleanPath}. Tried: ${triedList}. Confirm the backend server is running and retry, or set your Backend URL in the left sidebar.`
   );

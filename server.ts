@@ -53,7 +53,7 @@ function isOriginAllowed(origin: string): boolean {
   if (!isProduction && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d{2,5})?$/i.test(origin)) {
     return true;
   }
-  if (/^https:\/\/[a-z0-9-]+-[a-z0-9-]+\.cloudshell\.dev$/i.test(origin)) {
+  if (/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+\.cloudshell\.dev$/i.test(origin)) {
     return true;
   }
   if (/^https:\/\/ais-(dev|pre)-[a-z0-9-]+(?:\.[a-z0-9-]+)+\.run\.app$/i.test(origin)) {

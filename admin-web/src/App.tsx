@@ -787,6 +787,7 @@ export default function App() {
     setApiBaseFeedback(null);
     setEditingApiBase(false);
     setDataProviderFeedback(null);
+    setCatalogFeedback(null);
     void refreshAllAdminData();
   };
 
@@ -1750,7 +1751,7 @@ export default function App() {
                                 setCustomApiDraft(e.target.value);
                                 setApiBaseFeedback(null);
                               }}
-                              placeholder="https://your-backend-url.run.app or http://localhost:3000"
+                              placeholder="Leave blank for Auto or enter https://your-backend.run.app"
                               aria-label="Override Backend API URL"
                               className="flex-1 min-w-[220px] px-3 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs font-mono text-on-surface focus:border-primary focus:outline-none"
                             />
@@ -1760,6 +1761,13 @@ export default function App() {
                               className="px-3 py-1.5 rounded-[8px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer whitespace-nowrap"
                             >
                               Connect &amp; Retry
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleResetCustomApiUrl}
+                              className="px-3 py-1.5 rounded-[8px] border border-outline-variant bg-surface-lowest text-xs font-semibold text-on-surface-variant hover:text-on-surface cursor-pointer whitespace-nowrap"
+                            >
+                              Use Auto
                             </button>
                           </div>
                           {apiBaseFeedback && (
@@ -2499,7 +2507,7 @@ export default function App() {
                                 setCustomApiDraft(e.target.value);
                                 setApiBaseFeedback(null);
                               }}
-                              placeholder="https://your-backend-url.run.app or http://localhost:3000"
+                              placeholder="Leave blank for Auto or enter https://your-backend.run.app"
                               aria-label="Override Backend API URL"
                               className="flex-1 min-w-[220px] px-3 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs font-mono text-on-surface focus:border-primary focus:outline-none"
                             />
@@ -2509,6 +2517,13 @@ export default function App() {
                               className="px-3 py-1.5 rounded-[8px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer whitespace-nowrap"
                             >
                               Connect &amp; Retry
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleResetCustomApiUrl}
+                              className="px-3 py-1.5 rounded-[8px] border border-outline-variant bg-surface-lowest text-xs font-semibold text-on-surface-variant hover:text-on-surface cursor-pointer whitespace-nowrap"
+                            >
+                              Use Auto
                             </button>
                           </div>
                           {apiBaseFeedback && (

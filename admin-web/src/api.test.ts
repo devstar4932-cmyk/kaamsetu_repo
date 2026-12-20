@@ -4,6 +4,7 @@ import {
   apiUrl,
   deriveCloudShellApiCandidates,
   fetchAdminApi,
+  isRemoteHttpsTargetingLocalhost,
   normalizeApiOrigin,
 } from './api';
 
@@ -82,4 +83,35 @@ test('fetchAdminApi does not retry POST and reports method and path on failure',
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('isRemoteHttpsTargetingLocalhost flags http://localhost targets on remote HTTPS pages', () => {
+  assert.equal(
+    isRemoteHttpsTargetingLocalhost('http://localhost:8080', {
+      protocol: 'https:',
+      hostname: 'ais-dev-demo.asia-northeast1.run.app',
+    }),
+    true
+  );
+  assert.equal(
+    isRemoteHttpsTargetingLocalhost('http://127.0.0.1:8080', {
+      protocol: 'https:',
+      hostname: '3001-cs-abc.cs-asia-southeast1.cloudshell.dev',
+    }),
+    true
+  );
+  assert.equal(
+    isRemoteHttpsTargetingLocalhost('https://kaamsetu-api.run.app', {
+      protocol: 'https:',
+      hostname: 'kaamsetu-admin.run.app',
+    }),
+    false
+  );
+  assert.equal(
+    isRemoteHttpsTargetingLocalhost('http://localhost:8080', {
+      protocol: 'http:',
+      hostname: 'localhost',
+    }),
+    false
+  );
 });
