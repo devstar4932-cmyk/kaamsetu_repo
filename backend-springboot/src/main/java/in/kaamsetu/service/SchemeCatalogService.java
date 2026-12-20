@@ -950,7 +950,7 @@ public class SchemeCatalogService {
     }
     VerifiedFirebaseUser user = verifiedOpt.get();
     try {
-      if ("devstar4932@gcplab.me".equals(user.email())) {
+      if ("myuniverse1008@gmail.com".equals(user.email())) {
         return true;
       }
       if (firestore != null) {

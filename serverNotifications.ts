@@ -11,7 +11,7 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const OWNER_ADMIN_EMAIL = 'devstar4932@gcplab.me';
+const OWNER_ADMIN_EMAIL = 'myuniverse1008@gmail.com';
 
 interface FirebaseAppletConfig {
   projectId: string;

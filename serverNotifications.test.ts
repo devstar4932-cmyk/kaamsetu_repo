@@ -84,7 +84,7 @@ test('isAuthorizedSyncJobRequest enforces fail-closed secret or admin verificati
   const adminOk = await isAuthorizedSyncJobRequest({
     configuredSecret: '',
     authHeader: 'Bearer valid-admin-token-placeholder',
-    adminVerifier: async () => ({ uid: 'admin-1', email: 'devstar4932@gcplab.me' }),
+    adminVerifier: async () => ({ uid: 'admin-1', email: 'myuniverse1008@gmail.com' }),
   });
   assert.equal(adminOk.authorized, true);
 

@@ -30,7 +30,7 @@ spec:
             - name: EMAIL_FROM_NAME
               value: "KaamSetu Billing"
             - name: EMAIL_OWNER_CC
-              value: "devstar4932@gcplab.me"
+              value: "myuniverse1008@gmail.com"
             - name: NOTIFICATION_MAX_GLOBAL_PER_DAY
               value: "500"
             - name: NOTIFICATION_MAX_PER_RECIPIENT_PER_DAY

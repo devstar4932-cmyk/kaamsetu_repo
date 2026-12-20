@@ -119,7 +119,7 @@ export interface AdminMetricsSummary {
   topLanguages: Array<{ language: string; users: number }>;
 }
 
-export const OWNER_ADMIN_EMAIL = 'devstar4932@gcplab.me';
+export const OWNER_ADMIN_EMAIL = 'myuniverse1008@gmail.com';
 
 export const DEFAULT_PLAN_SERVICES: PlanServiceDefinition[] = [
   {
