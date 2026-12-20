@@ -102,6 +102,7 @@ export function VoiceAssistantView({
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const activeRecordingRef = useRef<ActiveAudioRecording | null>(null);
   const liveHandleRef = useRef<LiveVoiceHandle | null>(null);
+  const liveConnectAttemptRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
 
   const stopTimer = () => {
@@ -115,6 +116,7 @@ export function VoiceAssistantView({
   useEffect(() => {
     return () => {
       stopTimer();
+      liveConnectAttemptRef.current += 1;
       recognitionRef.current?.stop();
       activeRecordingRef.current?.cancel();
       liveHandleRef.current?.disconnect();
@@ -282,6 +284,7 @@ export function VoiceAssistantView({
 
   const toggleLiveVoice = async () => {
     if (liveConnected || liveConnecting) {
+      liveConnectAttemptRef.current += 1;
       liveHandleRef.current?.disconnect();
       liveHandleRef.current = null;
       setLiveConnected(false);
@@ -297,6 +300,7 @@ export function VoiceAssistantView({
     setIsSpeaking(false);
     setVoiceNotice(null);
     setLiveConnecting(true);
+    const attemptId = ++liveConnectAttemptRef.current;
 
     try {
       const checklistSummary = evaluatedChecklist
@@ -314,37 +318,54 @@ export function VoiceAssistantView({
         },
         {
           onReady: () => {
+            if (liveConnectAttemptRef.current !== attemptId) return;
+            setHasCustomConversation(true);
             setLiveConnecting(false);
             setLiveConnected(true);
             setAnswer(`Live Voice connected in ${langOpt.label}. Speak naturally anytime.`);
           },
           onInputTranscript: (chunk) => {
+            if (liveConnectAttemptRef.current !== attemptId) return;
+            setHasCustomConversation(true);
             liveInBuf = `${liveInBuf} ${chunk}`.trim();
             setTranscript(liveInBuf);
           },
           onOutputTranscript: (chunk) => {
+            if (liveConnectAttemptRef.current !== attemptId) return;
+            setHasCustomConversation(true);
             liveOutBuf = `${liveOutBuf} ${chunk}`.trim();
             setAnswer(liveOutBuf);
           },
           onError: (msg) => {
+            if (liveConnectAttemptRef.current !== attemptId) return;
             setVoiceNotice(msg);
           },
           onClose: () => {
+            if (liveConnectAttemptRef.current !== attemptId) return;
             liveHandleRef.current = null;
             setLiveConnected(false);
             setLiveConnecting(false);
           },
         }
       );
+      if (liveConnectAttemptRef.current !== attemptId) {
+        handle.disconnect();
+        return;
+      }
       liveHandleRef.current = handle;
     } catch (err) {
+      if (liveConnectAttemptRef.current !== attemptId) return;
       setLiveConnecting(false);
       setLiveConnected(false);
-      setVoiceNotice(
-        err instanceof Error
-          ? err.message
-          : 'Could not start Live Voice session. Try Record & Ask mode.'
-      );
+      const rawErr = err instanceof Error ? err.message : '';
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setVoiceNotice(
+          'Microphone permission was denied. Allow microphone access in browser settings or use Record & Ask.'
+        );
+      } else {
+        setVoiceNotice(rawErr || 'Could not start Live Voice session. Try Record & Ask mode.');
+      }
     }
   };
 
@@ -434,6 +455,7 @@ export function VoiceAssistantView({
             type="button"
             onClick={() => {
               if (liveConnected || liveConnecting) {
+                liveConnectAttemptRef.current += 1;
                 liveHandleRef.current?.disconnect();
                 liveHandleRef.current = null;
                 setLiveConnected(false);

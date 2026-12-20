@@ -1677,6 +1677,33 @@ async function startServer() {
     }
 
     let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
+    let clientClosed = false;
+
+    clientWs.on('message', (raw) => {
+      if (!liveSession || clientClosed) return;
+      try {
+        const parsed = JSON.parse(raw.toString()) as { audio?: string; text?: string };
+        if (parsed.audio) {
+          liveSession.sendRealtimeInput({
+            audio: { data: parsed.audio, mimeType: 'audio/pcm;rate=16000' },
+          });
+        } else if (parsed.text) {
+          liveSession.sendRealtimeInput({ text: redactPII(parsed.text) });
+        }
+      } catch {
+        // Ignore malformed frame
+      }
+    });
+
+    clientWs.on('close', () => {
+      clientClosed = true;
+      try {
+        liveSession?.close();
+      } catch {
+        // Ignore close errors
+      }
+    });
+
     try {
       const instruction = [
         SYSTEM_BASE,
@@ -1727,49 +1754,44 @@ async function startServer() {
               clientWs.send(JSON.stringify({ error: msg }));
             }
           },
-          onclose: () => {
+          onclose: (ev?: { code?: number; reason?: string }) => {
             if (clientWs.readyState === 1) {
-              clientWs.close();
+              const code = ev?.code;
+              const reason = (ev?.reason || '').trim();
+              if ((code && code !== 1000 && code !== 1005) || reason) {
+                clientWs.send(
+                  JSON.stringify({
+                    error: reason || `Live voice stream closed (code ${code || 1006}).`,
+                  })
+                );
+              }
+              clientWs.close(
+                code && code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006
+                  ? code
+                  : 1000
+              );
             }
           },
         },
       });
 
-      if (clientWs.readyState === 1) {
-        clientWs.send(JSON.stringify({ ready: true, sessionId: sessionMeta.sid }));
+      if (clientClosed || clientWs.readyState !== 1) {
+        try {
+          liveSession.close();
+        } catch {
+          // Ignore close errors
+        }
+        return;
       }
+
+      clientWs.send(JSON.stringify({ ready: true, sessionId: sessionMeta.sid }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not open Gemini Live session.';
       if (clientWs.readyState === 1) {
         clientWs.send(JSON.stringify({ error: msg }));
-        clientWs.close();
+        clientWs.close(1011);
       }
-      return;
     }
-
-    clientWs.on('message', (raw) => {
-      if (!liveSession) return;
-      try {
-        const parsed = JSON.parse(raw.toString()) as { audio?: string; text?: string };
-        if (parsed.audio) {
-          liveSession.sendRealtimeInput({
-            audio: { data: parsed.audio, mimeType: 'audio/pcm;rate=16000' },
-          });
-        } else if (parsed.text) {
-          liveSession.sendRealtimeInput({ text: redactPII(parsed.text) });
-        }
-      } catch {
-        // Ignore malformed frame
-      }
-    });
-
-    clientWs.on('close', () => {
-      try {
-        liveSession?.close();
-      } catch {
-        // Ignore close errors
-      }
-    });
   });
 
   server.listen(PORT, '0.0.0.0', () => {

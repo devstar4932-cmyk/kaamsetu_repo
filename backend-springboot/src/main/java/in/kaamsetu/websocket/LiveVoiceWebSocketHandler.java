@@ -3,15 +3,20 @@ package in.kaamsetu.websocket;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.kaamsetu.service.VoiceSessionTokenService;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,12 +39,22 @@ public class LiveVoiceWebSocketHandler extends TextWebSocketHandler {
   private static final String LIVE_WS_ENDPOINT =
       "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
+  private static final class UpstreamSession {
+    final WebSocket upstream;
+    final AtomicBoolean setupReady = new AtomicBoolean(false);
+
+    UpstreamSession(WebSocket upstream) {
+      this.upstream = upstream;
+    }
+  }
+
   private final VoiceSessionTokenService tokenService;
   private final ObjectMapper objectMapper;
   private final String apiKey;
   private final String liveModel;
   private final HttpClient httpClient = HttpClient.newHttpClient();
-  private final ConcurrentHashMap<String, WebSocket> upstreamSessions = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, UpstreamSession> upstreamSessions =
+      new ConcurrentHashMap<>();
 
   public LiveVoiceWebSocketHandler(
       VoiceSessionTokenService tokenService,
@@ -80,27 +95,56 @@ public class LiveVoiceWebSocketHandler extends TextWebSocketHandler {
     String scheme = String.valueOf(claims.getOrDefault("scheme", "Indian Government Schemes"));
     String portal = String.valueOf(claims.getOrDefault("portal", "india.gov.in"));
 
-    URI upstreamUri = URI.create(LIVE_WS_ENDPOINT + "?key=" + apiKey);
-    StringBuilder frameBuffer = new StringBuilder();
+    URI upstreamUri =
+        URI.create(LIVE_WS_ENDPOINT + "?key=" + URLEncoder.encode(apiKey, StandardCharsets.UTF_8));
+    StringBuilder textBuffer = new StringBuilder();
+    ByteArrayOutputStream binaryBuffer = new ByteArrayOutputStream();
 
     WebSocket.Listener upstreamListener = new WebSocket.Listener() {
       @Override
       public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-        frameBuffer.append(data);
-        if (last) {
-          String payload = frameBuffer.toString();
-          frameBuffer.setLength(0);
-          handleUpstreamMessage(browserSession, payload);
+        synchronized (textBuffer) {
+          textBuffer.append(data);
+          if (last) {
+            String payload = textBuffer.toString();
+            textBuffer.setLength(0);
+            handleUpstreamMessage(browserSession, payload);
+          }
         }
         return WebSocket.Listener.super.onText(webSocket, data, last);
       }
 
       @Override
+      public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
+        // BidiGenerateContent commonly delivers UTF-8 JSON payloads in binary WebSocket frames.
+        byte[] bytes = new byte[data.remaining()];
+        data.get(bytes);
+        synchronized (binaryBuffer) {
+          binaryBuffer.writeBytes(bytes);
+          if (last) {
+            String payload = binaryBuffer.toString(StandardCharsets.UTF_8);
+            binaryBuffer.reset();
+            handleUpstreamMessage(browserSession, payload);
+          }
+        }
+        return WebSocket.Listener.super.onBinary(webSocket, data, last);
+      }
+
+      @Override
       public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
         upstreamSessions.remove(browserSession.getId());
+        if (statusCode != WebSocket.NORMAL_CLOSURE && statusCode != 1005) {
+          String detail = reason != null && !reason.isBlank() ? ": " + reason : "";
+          sendJson(
+              browserSession,
+              Map.of("type", "error", "message", "Gemini Live closed (" + statusCode + ")" + detail));
+        }
         try {
           if (browserSession.isOpen()) {
-            browserSession.close();
+            browserSession.close(
+                statusCode == WebSocket.NORMAL_CLOSURE
+                    ? CloseStatus.NORMAL
+                    : CloseStatus.SERVER_ERROR);
           }
         } catch (Exception ignored) {
           // ignore close errors
@@ -111,14 +155,34 @@ public class LiveVoiceWebSocketHandler extends TextWebSocketHandler {
       @Override
       public void onError(WebSocket webSocket, Throwable error) {
         log.warn("Gemini Live upstream error: {}", error.getMessage());
-        sendJson(browserSession, Map.of("type", "error", "message", "Live voice stream interrupted."));
+        upstreamSessions.remove(browserSession.getId());
+        sendJson(
+            browserSession,
+            Map.of(
+                "type",
+                "error",
+                "message",
+                "Live voice stream interrupted: "
+                    + (error.getMessage() != null ? error.getMessage() : "upstream error")));
+        try {
+          if (browserSession.isOpen()) {
+            browserSession.close(CloseStatus.SERVER_ERROR);
+          }
+        } catch (Exception ignored) {
+          // ignore close errors
+        }
       }
     };
 
     httpClient.newWebSocketBuilder()
+        .header("User-Agent", "aistudio-build")
         .buildAsync(upstreamUri, upstreamListener)
         .thenAccept(upstream -> {
-          upstreamSessions.put(browserSession.getId(), upstream);
+          if (!browserSession.isOpen()) {
+            upstream.sendClose(WebSocket.NORMAL_CLOSURE, "Browser already closed");
+            return;
+          }
+          upstreamSessions.put(browserSession.getId(), new UpstreamSession(upstream));
           try {
             Map<String, Object> setupPayload = Map.of(
                 "setup", Map.of(
@@ -139,22 +203,34 @@ public class LiveVoiceWebSocketHandler extends TextWebSocketHandler {
                                 + "Never ask for Aadhaar, bank account, PAN, or OTPs. "
                                 + "Keep spoken answers warm, plain, and concise.")))));
             upstream.sendText(objectMapper.writeValueAsString(setupPayload), true);
-            sendJson(browserSession, Map.of("type", "ready", "model", liveModel));
           } catch (Exception ex) {
             log.warn("Failed to send Gemini Live setup frame: {}", ex.getMessage());
+            sendJson(browserSession, Map.of("type", "error", "message", "Failed to initialize Gemini Live setup."));
+            try {
+              browserSession.close(CloseStatus.SERVER_ERROR);
+            } catch (Exception ignored) {
+              // ignore
+            }
           }
         })
         .exceptionally(err -> {
           log.warn("Could not connect to Gemini Live: {}", err.getMessage());
           sendJson(browserSession, Map.of("type", "error", "message", "Failed to connect to Gemini Live."));
+          try {
+            if (browserSession.isOpen()) {
+              browserSession.close(CloseStatus.SERVER_ERROR);
+            }
+          } catch (Exception ignored) {
+            // ignore
+          }
           return null;
         });
   }
 
   @Override
   protected void handleTextMessage(WebSocketSession browserSession, TextMessage message) throws Exception {
-    WebSocket upstream = upstreamSessions.get(browserSession.getId());
-    if (upstream == null) {
+    UpstreamSession ctx = upstreamSessions.get(browserSession.getId());
+    if (ctx == null || !ctx.setupReady.get()) {
       return;
     }
     JsonNode node = objectMapper.readTree(message.getPayload());
@@ -166,32 +242,52 @@ public class LiveVoiceWebSocketHandler extends TextWebSocketHandler {
     if (audioBase64 != null && !audioBase64.isEmpty()) {
       Map<String, Object> realtimeInput = Map.of(
           "realtimeInput", Map.of(
-              "mediaChunks", List.of(Map.of(
+              "audio", Map.of(
                   "mimeType", "audio/pcm;rate=16000",
-                  "data", audioBase64))));
-      upstream.sendText(objectMapper.writeValueAsString(realtimeInput), true);
+                  "data", audioBase64)));
+      ctx.upstream.sendText(objectMapper.writeValueAsString(realtimeInput), true);
     } else if ("text".equals(type) && node.hasNonNull("text")) {
-      Map<String, Object> clientContent = Map.of(
-          "clientContent", Map.of(
-              "turns", List.of(Map.of(
-                  "role", "user",
-                  "parts", List.of(Map.of("text", node.get("text").asText())))),
-              "turnComplete", true));
-      upstream.sendText(objectMapper.writeValueAsString(clientContent), true);
+      Map<String, Object> realtimeInput = Map.of(
+          "realtimeInput", Map.of(
+              "text", node.get("text").asText()));
+      ctx.upstream.sendText(objectMapper.writeValueAsString(realtimeInput), true);
     }
   }
 
   @Override
   public void afterConnectionClosed(WebSocketSession browserSession, CloseStatus status) {
-    WebSocket upstream = upstreamSessions.remove(browserSession.getId());
-    if (upstream != null) {
-      upstream.sendClose(WebSocket.NORMAL_CLOSURE, "Client disconnected");
+    UpstreamSession ctx = upstreamSessions.remove(browserSession.getId());
+    if (ctx != null) {
+      ctx.upstream.sendClose(WebSocket.NORMAL_CLOSURE, "Client disconnected");
     }
   }
 
   private void handleUpstreamMessage(WebSocketSession browserSession, String payload) {
     try {
       JsonNode root = objectMapper.readTree(payload);
+
+      if (root.has("error")) {
+        String errMsg = root.path("error").path("message").asText("Gemini Live session error.");
+        log.warn("Gemini Live upstream error frame: {}", errMsg);
+        sendJson(browserSession, Map.of("type", "error", "message", errMsg));
+        try {
+          if (browserSession.isOpen()) {
+            browserSession.close(CloseStatus.SERVER_ERROR);
+          }
+        } catch (Exception ignored) {
+          // ignore
+        }
+        return;
+      }
+
+      if (root.has("setupComplete")) {
+        UpstreamSession ctx = upstreamSessions.get(browserSession.getId());
+        if (ctx != null && ctx.setupReady.compareAndSet(false, true)) {
+          sendJson(browserSession, Map.of("type", "ready", "model", liveModel));
+        }
+        return;
+      }
+
       JsonNode serverContent = root.path("serverContent");
       if (serverContent.isMissingNode()) {
         return;
