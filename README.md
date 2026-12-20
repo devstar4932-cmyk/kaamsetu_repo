@@ -18,6 +18,8 @@ KaamSetu helps citizens understand scheme eligibility, inspect required papers w
 | **[Low-Level Design (LLD)](docs/LLD.md)** | Full module inventory, backend Java services, complete REST/WS API contracts, 12 Firestore schemas, cache TTLs, algorithms & env matrix |
 | **[Build & Deploy Commands](docs/BUILD_COMMANDS.md)** | Every exact install, dev, build, lint, test, Docker, Firebase, Cloud Run, teardown & verification command |
 | **[Deployment Guide](deploy/DEPLOYMENT.md)** | Multi-service Cloud Run scaling & budget-safe deployment guide |
+| **[Gemini & Cost Guide](docs/COST_AND_GEMINI_GUIDE.md)** | Free vs. Paid Gemini API tiers, built-in cost controls & billing safety checklist |
+| **[Full Cost Breakdown](docs/COST_BREAKDOWN.md)** | Complete inventory of Always Free, Free-Tier, and Chargeable services across the entire stack |
 | **[Security Specification](security_spec.md)** | RBAC invariants & adversarial payload matrix for `firestore.rules` |
 
 ---
