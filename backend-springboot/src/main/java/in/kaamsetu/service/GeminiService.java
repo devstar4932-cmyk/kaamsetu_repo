@@ -574,7 +574,7 @@ public class GeminiService {
     String structurePrompt = String.join(
         "\n\n",
         "Convert this grounded research about \"" + safeQuery + "\" into a valid JSON object matching KaamSetu's SchemeDefinition schema.",
-        "Include keys: id (lowercase_slug), name, shortName, level (central|state), stateCode (all or 2-letter code), stateLabel, sector (Agriculture|Health|Welfare|Housing|Education|Employment), summary, portalUrl, portalLabel, verifiedDate, rulesStatus (ready), benefitLine, documentHint, questions (3 items with id, shortLabel, title, subtitle, why, linkedChecklistId, options[]), checklist (3-4 items with id, title, description, defaultStatus, nextStepHint).",
+        "Include keys: id (lowercase_slug), name, shortName, level (central|state), stateCode (all or 2-letter code), stateLabel, sector (Agriculture|Health|Welfare|Housing|Education|Employment), summary, portalUrl, portalLabel, verifiedDate, rulesStatus (ready|check_official), benefitLine, documentHint, questions (3 items with id, shortLabel, title, subtitle, why, linkedChecklistId, options: [{label, hint, effectStatus: ready|needs_confirmation|missing}]), checklist (3-4 items with id, title, description, defaultStatus: ready|needs_confirmation|missing, nextStepHint).",
         "Grounded research:\n" + researchText);
 
     Map<String, Object> structPayload = new HashMap<>();
@@ -691,7 +691,7 @@ public class GeminiService {
         "\n\n",
         "Convert up to " + cappedMax + " NEW schemes from these notes into strict JSON: {\"schemes\": [...]}.",
         "Exclude any slug already in: " + compactSlugs,
-        "Each object needs: id (lowercase_slug), name, shortName, level (central|state), stateCode, stateLabel, sector (Agriculture|Health|Welfare|Housing|Education|Employment), summary, portalUrl, portalLabel, benefitLine, documentHint, questions (2-3 items), checklist (3 items).",
+        "Each object needs: id (lowercase_slug), name, shortName, level (central|state), stateCode, stateLabel, sector (Agriculture|Health|Welfare|Housing|Education|Employment), summary, portalUrl, portalLabel, rulesStatus (ready|check_official), benefitLine, documentHint, questions (2-3 items with id, shortLabel, title, subtitle, why, options: [{label, hint, effectStatus: ready|needs_confirmation|missing}]), checklist (3 items with id, title, description, defaultStatus: ready|needs_confirmation|missing, nextStepHint).",
         "Notes:\n" + notes);
 
     Map<String, Object> structPayload = new HashMap<>();

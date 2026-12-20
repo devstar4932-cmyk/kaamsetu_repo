@@ -107,10 +107,13 @@ public class PaymentController {
 
   @PostMapping("/notifications/plan-activated")
   public Map<String, Object> notifyPlanActivated(
-      HttpServletRequest request, @RequestBody PlanActivatedNotifyRequest body) {
+      HttpServletRequest request,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestBody PlanActivatedNotifyRequest body) {
     if (body == null || body.toEmail() == null || body.toEmail().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient email is required.");
     }
+    requireSelfEmailOrAdmin(authHeader, body.toEmail());
     enforceRateLimit(request, "notify_plan", 15, 300);
     boolean queued =
         notificationClientService.notifyPlanActivatedAsync(
@@ -134,10 +137,13 @@ public class PaymentController {
 
   @PostMapping("/notifications/readiness-report")
   public Map<String, Object> notifyReadinessReport(
-      HttpServletRequest request, @RequestBody ReadinessReportNotifyRequest body) {
+      HttpServletRequest request,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestBody ReadinessReportNotifyRequest body) {
     if (body == null || body.toEmail() == null || body.toEmail().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient email is required.");
     }
+    requireSelfEmailOrAdmin(authHeader, body.toEmail());
     enforceRateLimit(request, "notify_report", 3, 86400);
     boolean queued =
         notificationClientService.notifyReadinessReportAsync(
@@ -153,10 +159,13 @@ public class PaymentController {
 
   @PostMapping("/notifications/quota-alert")
   public Map<String, Object> notifyQuotaAlert(
-      HttpServletRequest request, @RequestBody QuotaAlertNotifyRequest body) {
+      HttpServletRequest request,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestBody QuotaAlertNotifyRequest body) {
     if (body == null || body.toEmail() == null || body.toEmail().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient email is required.");
     }
+    requireSelfEmailOrAdmin(authHeader, body.toEmail());
     enforceRateLimit(request, "notify_quota", 2, 86400);
     boolean queued =
         notificationClientService.notifyQuotaAlertAsync(
@@ -169,7 +178,10 @@ public class PaymentController {
 
   @PostMapping("/notifications/refund-notice")
   public Map<String, Object> notifyRefund(
-      HttpServletRequest request, @RequestBody RefundNoticeRequest body) {
+      HttpServletRequest request,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestBody RefundNoticeRequest body) {
+    requireVerifiedAdmin(authHeader);
     if (body == null || body.toEmail() == null || body.toEmail().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient email is required.");
     }
@@ -189,7 +201,10 @@ public class PaymentController {
 
   @PostMapping("/notifications/admin-grant")
   public Map<String, Object> notifyAdminGrant(
-      HttpServletRequest request, @RequestBody AdminGrantNotifyRequest body) {
+      HttpServletRequest request,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestBody AdminGrantNotifyRequest body) {
+    requireVerifiedAdmin(authHeader);
     if (body == null || body.toEmail() == null || body.toEmail().isBlank()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient email is required.");
     }
@@ -200,19 +215,29 @@ public class PaymentController {
     return Map.of("queued", queued, "service", notificationClientService.status());
   }
 
-  public record PlanSmsRequest(String mobileNumber, String message) {}
+  public record PlanSmsRequest(
+      String mobileNumber, String message, String txId, String orderId) {}
 
   @PostMapping("/notifications/plan-sms")
   public Map<String, Object> notifyPlanSms(
-      HttpServletRequest request, @RequestBody PlanSmsRequest body) {
+      HttpServletRequest request,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestBody PlanSmsRequest body) {
     if (body == null || body.mobileNumber() == null || body.mobileNumber().isBlank()
         || body.message() == null || body.message().isBlank()) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "mobileNumber and message are required.");
     }
+    boolean hasSignedInUser = schemeCatalogService.verifyFirebaseBearerToken(authHeader).isPresent();
+    boolean hasVerifiedPaymentReceipt =
+        paymentService.consumeVerifiedSmsReceipt(body.txId(), body.orderId());
+    if (!hasSignedInUser && !hasVerifiedPaymentReceipt) {
+      throw new ResponseStatusException(
+          HttpStatus.UNAUTHORIZED, "Signed-in user token or verified payment receipt is required.");
+    }
     enforceRateLimit(request, "notify_sms", 8, 3600);
     boolean queued =
-        notificationClientService.notifySmsAsync(body.mobileNumber(), body.message(), null);
+        notificationClientService.notifySmsAsync(body.mobileNumber(), body.message(), body.txId());
     return Map.of(
         "queued", queued,
         "service", notificationClientService.smsProviderStatus());
@@ -346,6 +371,20 @@ public class PaymentController {
     if (!schemeCatalogService.verifyAdminBearerToken(authHeader)) {
       throw new ResponseStatusException(
           HttpStatus.UNAUTHORIZED, "Owner Admin verification failed.");
+    }
+  }
+
+  private void requireSelfEmailOrAdmin(String authHeader, String recipientEmail) {
+    var userOpt = schemeCatalogService.verifyFirebaseBearerToken(authHeader);
+    if (userOpt.isEmpty()) {
+      throw new ResponseStatusException(
+          HttpStatus.UNAUTHORIZED, "Verified Firebase sign-in is required.");
+    }
+    String cleanRecipient = recipientEmail == null ? "" : recipientEmail.trim().toLowerCase();
+    if (!cleanRecipient.equals(userOpt.get().email())
+        && !schemeCatalogService.verifyAdminBearerToken(authHeader)) {
+      throw new ResponseStatusException(
+          HttpStatus.FORBIDDEN, "Notifications may only be sent to your verified account email.");
     }
   }
 

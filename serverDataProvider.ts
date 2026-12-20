@@ -68,17 +68,30 @@ interface FirebaseAppletConfig {
 }
 
 function loadFirebaseAppletConfig(): FirebaseAppletConfig | null {
+  let fileParsed: Partial<FirebaseAppletConfig> = {};
   try {
     const raw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<FirebaseAppletConfig>;
-    if (parsed.projectId && parsed.firestoreDatabaseId) {
-      return {
-        projectId: parsed.projectId,
-        firestoreDatabaseId: parsed.firestoreDatabaseId,
-      };
-    }
+    fileParsed = JSON.parse(raw) as Partial<FirebaseAppletConfig>;
   } catch {
-    // Optional in isolated test runs
+    // Optional when running from env vars or isolated test runs
+  }
+
+  const projectId = (
+    process.env.GCP_PROJECT_ID ||
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    fileParsed.projectId ||
+    ''
+  ).trim();
+  const firestoreDatabaseId = (
+    process.env.FIRESTORE_DATABASE_ID ||
+    process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
+    fileParsed.firestoreDatabaseId ||
+    ''
+  ).trim();
+
+  if (projectId && firestoreDatabaseId) {
+    return { projectId, firestoreDatabaseId };
   }
   return null;
 }
@@ -692,7 +705,7 @@ export class KaamSetuDataOrchestrator {
         schemes: [],
         vectors: [],
         config: null,
-        reason: 'firebase-applet-config.json missing.',
+        reason: 'Firebase projectId / firestoreDatabaseId not configured.',
       };
     }
 
@@ -833,7 +846,7 @@ export class KaamSetuDataOrchestrator {
         configured: false,
         schemeCount: 0,
         vectorCount: 0,
-        reason: 'firebase-applet-config.json not found.',
+        reason: 'Firebase projectId / firestoreDatabaseId not configured.',
       };
     }
     const start = Date.now();

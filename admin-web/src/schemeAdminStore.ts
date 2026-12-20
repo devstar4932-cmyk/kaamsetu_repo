@@ -297,9 +297,13 @@ export async function discoverAndSyncScheme(
     throw new Error('Owner Admin sign-in required to save discovered schemes.');
   }
 
+  const idToken = await user.getIdToken();
   const res = await fetchAdminApi('/api/schemes/discover', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
     body: JSON.stringify({ query: schemeQuery, stateName }),
   });
   const data = (await res.json()) as {
@@ -343,10 +347,14 @@ export async function runDeltaMidnightSync(existingSchemes: SchemeDefinition[]):
     throw new Error('Owner Admin sign-in required to run Gemini delta sync.');
   }
 
+  const idToken = await user.getIdToken();
   const existingIds = existingSchemes.map((s) => normalizeSchemeId(s.id));
   const res = await fetchAdminApi('/api/jobs/sync-schemes', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
     body: JSON.stringify({ existingIds, maxNew: 3 }),
   });
   const data = (await res.json()) as {

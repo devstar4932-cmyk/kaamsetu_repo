@@ -1,45 +1,151 @@
-# Cloud Build pipeline for KaamSetu (React 19 + Java 21 Spring Boot -> Cloud Run + Secret Manager)
+# Cloud Build pipeline for KaamSetu (React 19 + Java 21 Spring Boot -> Cloud Run)
+# Budget-safe defaults: min-instances=0, max-instances=1, CPU throttled when idle,
+# auto-resolves Firebase Web Config via gcloud when substitutions are omitted.
 substitutions:
   _REGION: asia-south1
   _SERVICE: kaamsetu
   _REPO: kaamsetu-images
   _FIRESTORE_DB: ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00
   _GCS_BUCKET: ""
+  _MAX_INSTANCES: "1"
+  _MEMORY: "512Mi"
+  _FIREBASE_PROJECT_ID: ""
+  _VITE_FIREBASE_API_KEY: ""
+  _VITE_FIREBASE_AUTH_DOMAIN: ""
+  _VITE_FIREBASE_PROJECT_ID: ""
+  _VITE_FIREBASE_STORAGE_BUCKET: ""
+  _VITE_FIREBASE_MESSAGING_SENDER_ID: ""
+  _VITE_FIREBASE_APP_ID: ""
+  _VITE_FIREBASE_FIRESTORE_DATABASE_ID: ""
+  _FIREBASE_WEB_API_KEY: ""
+
+options:
+  logging: CLOUD_LOGGING_ONLY
 
 steps:
-  - name: gcr.io/cloud-builders/docker
+  - id: resolve-firebase-config
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
     args:
-      - build
-      - -t
-      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID
-      - -t
-      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:latest
-      - .
+      - -ceu
+      - |
+        FB_PROJECT="${_FIREBASE_PROJECT_ID:-${_VITE_FIREBASE_PROJECT_ID:-$PROJECT_ID}}"
+        cat <<EOF > /workspace/firebase.env
+        VITE_FIREBASE_API_KEY=${_VITE_FIREBASE_API_KEY}
+        VITE_FIREBASE_AUTH_DOMAIN=${_VITE_FIREBASE_AUTH_DOMAIN}
+        VITE_FIREBASE_PROJECT_ID=${_VITE_FIREBASE_PROJECT_ID:-$FB_PROJECT}
+        VITE_FIREBASE_STORAGE_BUCKET=${_VITE_FIREBASE_STORAGE_BUCKET}
+        VITE_FIREBASE_MESSAGING_SENDER_ID=${_VITE_FIREBASE_MESSAGING_SENDER_ID}
+        VITE_FIREBASE_APP_ID=${_VITE_FIREBASE_APP_ID}
+        VITE_FIREBASE_FIRESTORE_DATABASE_ID=${_VITE_FIREBASE_FIRESTORE_DATABASE_ID:-${_FIRESTORE_DB}}
+        FIREBASE_WEB_API_KEY=${_FIREBASE_WEB_API_KEY:-${_VITE_FIREBASE_API_KEY}}
+        EOF
 
-  - name: gcr.io/cloud-builders/docker
+        if [[ -z "${_VITE_FIREBASE_API_KEY}" ]]; then
+          TOKEN="$(gcloud auth print-access-token 2>/dev/null || true)"
+          if [[ -n "$TOKEN" ]]; then
+            APPS_JSON="$(curl -fsS -H "Authorization: Bearer ${TOKEN}" -H "x-goog-user-project: ${FB_PROJECT}" \
+              "https://firebase.googleapis.com/v1beta1/projects/${FB_PROJECT}/webApps" 2>/dev/null || true)"
+            APP_ID="$(printf '%s' "$APPS_JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); apps=d.get("apps") or []; print(apps[0].get("appId","") if apps else "")' 2>/dev/null || true)"
+            if [[ -n "$APP_ID" ]]; then
+              CFG_JSON="$(curl -fsS -H "Authorization: Bearer ${TOKEN}" -H "x-goog-user-project: ${FB_PROJECT}" \
+                "https://firebase.googleapis.com/v1beta1/projects/${FB_PROJECT}/webApps/${APP_ID}/config" 2>/dev/null || true)"
+              CFG_JSON="$CFG_JSON" FB_PROJECT="$FB_PROJECT" DB_ID="${_FIRESTORE_DB}" python3 -c '
+        import json, os
+        raw = json.loads(os.environ.get("CFG_JSON") or "{}")
+        if raw.get("apiKey"):
+          lines = [
+            f"VITE_FIREBASE_API_KEY={raw.get(\"apiKey\",\"\")}",
+            f"VITE_FIREBASE_AUTH_DOMAIN={raw.get(\"authDomain\",\"\")}",
+            f"VITE_FIREBASE_PROJECT_ID={raw.get(\"projectId\") or os.environ[\"FB_PROJECT\"]}",
+            f"VITE_FIREBASE_STORAGE_BUCKET={raw.get(\"storageBucket\",\"\")}",
+            f"VITE_FIREBASE_MESSAGING_SENDER_ID={raw.get(\"messagingSenderId\",\"\")}",
+            f"VITE_FIREBASE_APP_ID={raw.get(\"appId\",\"\")}",
+            f"VITE_FIREBASE_FIRESTORE_DATABASE_ID={os.environ[\"DB_ID\"]}",
+            f"FIREBASE_WEB_API_KEY={raw.get(\"apiKey\",\"\")}",
+          ]
+          with open("/workspace/firebase.env", "w") as f:
+            f.write("\n".join(lines) + "\n")
+        ' 2>/dev/null || true
+            fi
+          fi
+        fi
+
+  - id: build-image
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['resolve-firebase-config']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        set -a
+        source /workspace/firebase.env
+        set +a
+        docker build \
+          --build-arg "VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY:-}" \
+          --build-arg "VITE_FIREBASE_AUTH_DOMAIN=${VITE_FIREBASE_AUTH_DOMAIN:-}" \
+          --build-arg "VITE_FIREBASE_PROJECT_ID=${VITE_FIREBASE_PROJECT_ID:-}" \
+          --build-arg "VITE_FIREBASE_STORAGE_BUCKET=${VITE_FIREBASE_STORAGE_BUCKET:-}" \
+          --build-arg "VITE_FIREBASE_MESSAGING_SENDER_ID=${VITE_FIREBASE_MESSAGING_SENDER_ID:-}" \
+          --build-arg "VITE_FIREBASE_APP_ID=${VITE_FIREBASE_APP_ID:-}" \
+          --build-arg "VITE_FIREBASE_FIRESTORE_DATABASE_ID=${VITE_FIREBASE_FIRESTORE_DATABASE_ID:-}" \
+          -t "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID" \
+          -t "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:latest" \
+          .
+
+  - id: push-image
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['build-image']
     args:
       - push
       - --all-tags
       - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}
 
-  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
-    entrypoint: gcloud
+  - id: deploy-cloudrun
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ['push-image']
+    entrypoint: bash
     args:
-      - run
-      - deploy
-      - ${_SERVICE}
-      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID
-      - --region=${_REGION}
-      - --platform=managed
-      - --allow-unauthenticated
-      - --port=8080
-      - --min-instances=0
-      - --max-instances=10
-      - --memory=1Gi
-      - --cpu=1
-      - --session-affinity
-      - --set-env-vars=GCP_PROJECT_ID=$PROJECT_ID,FIRESTORE_DATABASE_ID=${_FIRESTORE_DB},GCS_BUCKET_NAME=${_GCS_BUCKET}
-      - --set-secrets=GEMINI_API_KEY=kaamsetu-gemini-api-key:latest,VOICE_SESSION_SECRET=kaamsetu-voice-session-secret:latest
+      - -ceu
+      - |
+        set -a
+        source /workspace/firebase.env
+        set +a
+        SECRETS_LIST=()
+        if gcloud secrets describe kaamsetu-gemini-api-key >/dev/null 2>&1; then
+          SECRETS_LIST+=("GEMINI_API_KEY=kaamsetu-gemini-api-key:latest")
+        fi
+        if gcloud secrets describe kaamsetu-voice-session-secret >/dev/null 2>&1; then
+          SECRETS_LIST+=("VOICE_SESSION_SECRET=kaamsetu-voice-session-secret:latest")
+        fi
+        if gcloud secrets describe kaamsetu-sync-job-secret >/dev/null 2>&1; then
+          SECRETS_LIST+=("SYNC_JOB_SECRET=kaamsetu-sync-job-secret:latest")
+        fi
+
+        SECRET_ARGS=()
+        if [[ "${#SECRETS_LIST[@]}" -gt 0 ]]; then
+          SECRET_ARGS+=(--set-secrets "$(IFS=,; echo "${SECRETS_LIST[*]}")")
+        fi
+
+        FB_PROJ="${_FIREBASE_PROJECT_ID:-${VITE_FIREBASE_PROJECT_ID:-$PROJECT_ID}}"
+        gcloud run deploy "${_SERVICE}" \
+          --image="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID" \
+          --region="${_REGION}" \
+          --platform=managed \
+          --allow-unauthenticated \
+          --port=8080 \
+          --min-instances=0 \
+          --max-instances="${_MAX_INSTANCES}" \
+          --memory="${_MEMORY}" \
+          --cpu=1 \
+          --cpu-throttling \
+          --timeout=60 \
+          --set-env-vars="GCP_PROJECT_ID=${FB_PROJ},FIRESTORE_DATABASE_ID=${_FIRESTORE_DB},GCS_BUCKET_NAME=${_GCS_BUCKET},FIREBASE_WEB_API_KEY=${FIREBASE_WEB_API_KEY:-}" \
+          "${SECRET_ARGS[@]}"
+
+        SERVICE_URL="$(gcloud run services describe "${_SERVICE}" --region="${_REGION}" --format='value(status.url)')"
+        gcloud run services update "${_SERVICE}" --region="${_REGION}" --update-env-vars="^|^APP_URL=${SERVICE_URL}|CORS_ALLOWED_ORIGINS=${SERVICE_URL}"
+        echo "Live Service URL: ${SERVICE_URL}"
 
 images:
   - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$BUILD_ID

@@ -1,0 +1,12 @@
+{
+  "projectId": "YOUR_GCP_PROJECT_ID",
+  "appId": "1:000000000000:web:0000000000000000000000",
+  "apiKey": "REPLACE_WITH_FIREBASE_WEB_API_KEY",
+  "authDomain": "YOUR_GCP_PROJECT_ID.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00",
+  "storageBucket": "YOUR_GCP_PROJECT_ID.firebasestorage.app",
+  "messagingSenderId": "000000000000",
+  "measurementId": "",
+  "oAuthClientId": "",
+  "recaptchaSiteKey": ""
+}

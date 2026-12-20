@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
@@ -47,6 +48,9 @@ public class PaymentService {
   private final String razorpayKeySecret;
   private final String razorpayWebhookSecret;
   private final String merchantName;
+  private final ConcurrentHashMap<String, ReceiptEntry> pendingSmsReceipts = new ConcurrentHashMap<>();
+
+  private record ReceiptEntry(String orderId, long expiresAtMs) {}
 
   public PaymentService(
       ObjectMapper objectMapper,
@@ -292,6 +296,9 @@ public class PaymentService {
       smsQueued = notificationClientService.notifySmsAsync(userPhone, smsText, finalTxId);
     }
 
+    String cleanOrderId = orderId == null ? "" : orderId.trim();
+    recordSmsReceipt(finalTxId, cleanOrderId);
+
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("verified", true);
     result.put("mode", live ? "razorpay" : "sandbox");
@@ -411,6 +418,40 @@ public class PaymentService {
 
   private static String normalizeCycle(String billingCycle) {
     return "yearly".equalsIgnoreCase(billingCycle) ? "yearly" : "monthly";
+  }
+
+  private void recordSmsReceipt(String txId, String orderId) {
+    if (txId == null || txId.isBlank() || orderId == null || orderId.isBlank()) {
+      return;
+    }
+    long now = System.currentTimeMillis();
+    if (pendingSmsReceipts.size() >= 2000) {
+      pendingSmsReceipts.entrySet().removeIf(e -> e.getValue().expiresAtMs() < now);
+      if (pendingSmsReceipts.size() >= 2000) {
+        pendingSmsReceipts.clear();
+      }
+    }
+    pendingSmsReceipts.put(txId.trim(), new ReceiptEntry(orderId.trim(), now + 900_000L));
+    String receiptKey = "payment:sms_receipt:" + redisCacheService.sha256Key(txId.trim(), orderId.trim());
+    redisCacheService.putJson(receiptKey, Map.of("txId", txId.trim(), "orderId", orderId.trim()), 900);
+  }
+
+  public boolean consumeVerifiedSmsReceipt(String txId, String orderId) {
+    if (txId == null || txId.isBlank() || orderId == null || orderId.isBlank()) {
+      return false;
+    }
+    String cleanTx = txId.trim();
+    String cleanOrder = orderId.trim();
+    ReceiptEntry local = pendingSmsReceipts.remove(cleanTx);
+    if (local != null && local.expiresAtMs() >= System.currentTimeMillis() && cleanOrder.equals(local.orderId())) {
+      return true;
+    }
+    String receiptKey = "payment:sms_receipt:" + redisCacheService.sha256Key(cleanTx, cleanOrder);
+    if (redisCacheService.getJson(receiptKey, new TypeReference<Map<String, Object>>() {}).isPresent()) {
+      redisCacheService.delete(receiptKey);
+      return true;
+    }
+    return false;
   }
 
   private static String hmacSha256Hex(String data, String secret) {

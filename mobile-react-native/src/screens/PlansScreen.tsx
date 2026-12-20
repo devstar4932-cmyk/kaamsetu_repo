@@ -236,6 +236,8 @@ export function PlansScreen({
         const smsRes = await sendPlanSmsNotification({
           mobileNumber: normalizedPhone,
           message: `KaamSetu: ${planTitle} (${cycle}) is now active (Ref: ${verified.txId}).`,
+          txId: verified.txId,
+          orderId: verified.orderId,
         });
         smsSent = smsRes.queued;
       }

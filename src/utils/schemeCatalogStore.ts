@@ -49,11 +49,22 @@ function buildCitizenFirestoreSchemePayload(
     scheme.rulesStatus === 'check_official' ? 'check_official' : 'ready';
 
   const rawPortal = String(scheme.portalUrl || '').trim();
-  const safePortalUrl = rawPortal.startsWith('https://')
+  const httpsCandidate = rawPortal.startsWith('https://')
     ? rawPortal.slice(0, 300)
     : rawPortal.startsWith('http://')
       ? `https://${rawPortal.slice(7)}`.slice(0, 300)
-      : 'https://www.myscheme.gov.in';
+      : '';
+  let safePortalUrl = 'https://www.myscheme.gov.in';
+  if (httpsCandidate) {
+    try {
+      const parsed = new URL(httpsCandidate);
+      if (parsed.protocol === 'https:' && /\.(gov|nic|org)\.in$/i.test(parsed.hostname)) {
+        safePortalUrl = httpsCandidate;
+      }
+    } catch {
+      // Keep safe default myscheme.gov.in
+    }
+  }
 
   const safeQuestions =
     Array.isArray(scheme.questions) && scheme.questions.length > 0

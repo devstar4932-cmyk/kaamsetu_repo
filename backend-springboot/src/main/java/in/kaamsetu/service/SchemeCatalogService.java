@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.slf4j.Logger;
@@ -345,17 +346,21 @@ public class SchemeCatalogService {
         .replaceAll("^_+|_+$", "");
     if (rawId.length() > 64) rawId = rawId.substring(0, 64);
 
-    String name = clampStr(asString(raw.get("name")), 140, rawId);
-    String shortName = clampStr(asString(raw.get("shortName")), 60, name);
+    String name = clampStr(asString(raw.get("name")), 160, rawId);
+    if (name.length() < 2) name = (rawId.length() >= 2 ? rawId : "Government Scheme");
+    String shortName = clampStr(asString(raw.get("shortName")), 80, name);
+    if (shortName.length() < 2) shortName = name.length() > 80 ? name.substring(0, 80) : name;
     String level = "state".equalsIgnoreCase(asString(raw.get("level")).trim()) ? "state" : "central";
-    String stateCode = clampStr(
-        asString(raw.get("stateCode")).toLowerCase(Locale.ROOT),
-        12,
-        "central".equals(level) ? "all" : "in");
+    String cleanStateCode =
+        asString(raw.get("stateCode")).toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+    if (cleanStateCode.length() > 16) cleanStateCode = cleanStateCode.substring(0, 16);
+    String stateCode =
+        cleanStateCode.length() >= 2 ? cleanStateCode : ("central".equals(level) ? "all" : "in");
     String stateLabel = clampStr(
         asString(raw.get("stateLabel")),
-        60,
-        "central".equals(level) ? "Central (All India)" : "State Scheme");
+        80,
+        "central".equals(level) ? "Central Govt" : "State Govt");
+    if (stateLabel.length() < 2) stateLabel = "central".equals(level) ? "Central Govt" : "State Govt";
 
     String rawSector = asString(raw.get("sector")).trim();
     String sector = switch (rawSector) {
@@ -363,51 +368,40 @@ public class SchemeCatalogService {
       default -> "Welfare";
     };
 
-    String summary = clampStr(asString(raw.get("summary")), 500, "Official government welfare scheme.");
+    String summary = clampStr(asString(raw.get("summary")), 500, "Official Indian government welfare scheme.");
+    if (summary.length() < 5) summary = "Official Indian government welfare scheme.";
     String rawPortal = asString(raw.get("portalUrl")).trim();
-    String portalUrl = (rawPortal.startsWith("https://") || rawPortal.startsWith("http://"))
-        ? clampStr(rawPortal, 240, "https://www.myscheme.gov.in/")
-        : "https://www.myscheme.gov.in/";
+    String portalUrl;
+    if (rawPortal.startsWith("https://")) {
+      portalUrl = clampStr(rawPortal, 300, "https://www.myscheme.gov.in/");
+    } else if (rawPortal.startsWith("http://")) {
+      portalUrl = clampStr("https://" + rawPortal.substring(7), 300, "https://www.myscheme.gov.in/");
+    } else {
+      portalUrl = "https://www.myscheme.gov.in/";
+    }
+    if (portalUrl.length() < 8) portalUrl = "https://www.myscheme.gov.in/";
+    String fallbackHost = portalUrl.replaceFirst("^https?://(www\\.)?", "").split("/")[0];
     String portalLabel = clampStr(
         asString(raw.get("portalLabel")),
         120,
-        portalUrl.replaceFirst("^https?://(www\\.)?", "").split("/")[0]);
-    String verifiedDate = clampStr(asString(raw.get("verifiedDate")), 40, "Verified via Gemini");
-    String rulesStatus = "needs_confirmation".equals(asString(raw.get("rulesStatus")))
-        ? "needs_confirmation"
-        : "verified";
-    String benefitLine = clampStr(asString(raw.get("benefitLine")), 200, "Check official portal for benefit details.");
+        fallbackHost.length() >= 2 ? fallbackHost : "myscheme.gov.in");
+    if (portalLabel.length() < 2) portalLabel = "myscheme.gov.in";
+    String verifiedDate = clampStr(asString(raw.get("verifiedDate")), 40, "Synced 2026");
+    if (verifiedDate.length() < 4) verifiedDate = "Synced 2026";
+    String rawRulesStatus = asString(raw.get("rulesStatus")).trim();
+    String rulesStatus =
+        ("check_official".equalsIgnoreCase(rawRulesStatus)
+                || "needs_confirmation".equalsIgnoreCase(rawRulesStatus))
+            ? "check_official"
+            : "ready";
+    String benefitLine = clampStr(asString(raw.get("benefitLine")), 240, "Check official portal for benefit details.");
+    if (benefitLine.length() < 2) benefitLine = "Check official portal for benefit details.";
     String documentHint = clampStr(asString(raw.get("documentHint")), 240, "Identity, address, and income proof.");
+    if (documentHint.length() < 2) documentHint = "Identity, address, and income proof.";
 
-    List<Object> questions = raw.get("questions") instanceof List<?> q && !q.isEmpty()
-        ? new ArrayList<>(q.subList(0, Math.min(12, q.size())))
-        : List.of(Map.of(
-            "id", "basic_eligibility",
-            "question", "Do you meet the basic residency and income criteria for " + shortName + "?",
-            "options", List.of("Yes", "Not sure", "No")));
-
-    List<Object> checklist = raw.get("checklist") instanceof List<?> c && !c.isEmpty()
-        ? new ArrayList<>(c.subList(0, Math.min(16, c.size())))
-        : List.of(Map.of(
-            "id", "primary_doc",
-            "title", "Primary supporting document",
-            "why", "Required for portal verification",
-            "portalStep", "Upload on " + portalLabel));
-
-    Map<String, Object> sampleDoc = raw.get("sampleDoc") instanceof Map<?, ?> s && !s.isEmpty()
-        ? new LinkedHashMap<>((Map<String, Object>) s)
-        : Map.of(
-            "fileName", rawId + "_sample.pdf",
-            "fileSize", "240 KB",
-            "pages", "1 page",
-            "excerptTitle", shortName + " — Sample Supporting Document",
-            "excerptLines", List.of("Official portal: " + portalLabel, "Status: Sample preview"),
-            "fields", List.of(Map.of(
-                "id", "jurisdiction",
-                "label", "Jurisdiction",
-                "value", stateLabel,
-                "confidence", 0.95,
-                "pageRef", "Page 1")));
+    List<Map<String, Object>> questions = normalizeQuestions(raw.get("questions"), shortName);
+    List<Map<String, Object>> checklist = normalizeChecklist(raw.get("checklist"), portalLabel);
+    Map<String, Object> sampleDoc = normalizeSampleDoc(raw.get("sampleDoc"), rawId, shortName, portalLabel, stateLabel);
 
     Map<String, Object> normalized = new LinkedHashMap<>();
     normalized.put("id", rawId);
@@ -428,6 +422,182 @@ public class SchemeCatalogService {
     normalized.put("checklist", checklist);
     normalized.put("sampleDoc", sampleDoc);
     return normalized;
+  }
+
+  private List<Map<String, Object>> normalizeQuestions(Object rawQuestions, String shortName) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    if (rawQuestions instanceof List<?> qList) {
+      int limit = Math.min(12, qList.size());
+      for (int i = 0; i < limit; i++) {
+        Object itemObj = qList.get(i);
+        if (!(itemObj instanceof Map<?, ?> qMap)) continue;
+        String qId = clampStr(
+            asString(qMap.get("id")).replaceAll("[^a-zA-Z0-9_-]+", "_"),
+            40,
+            "q_" + (i + 1));
+        String title = clampStr(
+            asString(qMap.get("title")).isBlank() ? asString(qMap.get("question")) : asString(qMap.get("title")),
+            220,
+            "Do you meet the official eligibility criteria for " + shortName + "?");
+        String shortLabel = clampStr(asString(qMap.get("shortLabel")), 48, "Eligibility " + (i + 1));
+        String subtitle = clampStr(asString(qMap.get("subtitle")), 220, "Confirm based on your current status.");
+        String why = clampStr(asString(qMap.get("why")), 220, "Helps generate an accurate document checklist.");
+
+        List<Map<String, Object>> normOptions = new ArrayList<>();
+        Object rawOpts = qMap.get("options");
+        if (rawOpts instanceof List<?> optList) {
+          for (int j = 0; j < Math.min(6, optList.size()); j++) {
+            Object opt = optList.get(j);
+            if (opt instanceof Map<?, ?> om) {
+              String label = clampStr(asString(om.get("label")), 80, "Option " + (j + 1));
+              String hint = clampStr(asString(om.get("hint")), 140, "");
+              String rawEff = asString(om.get("effectStatus")).trim();
+              String eff = Set.of("ready", "needs_confirmation", "missing", "not_checked").contains(rawEff)
+                  ? rawEff
+                  : (j == 0 ? "ready" : "needs_confirmation");
+              Map<String, Object> optMap = new LinkedHashMap<>();
+              optMap.put("label", label);
+              optMap.put("hint", hint);
+              optMap.put("effectStatus", eff);
+              String effNote = clampStr(asString(om.get("effectNote")), 160, "");
+              if (!effNote.isEmpty()) optMap.put("effectNote", effNote);
+              normOptions.add(optMap);
+            } else if (opt != null && !asString(opt).isBlank()) {
+              String label = clampStr(asString(opt), 80, "Option " + (j + 1));
+              String lower = label.toLowerCase(Locale.ROOT);
+              String eff = lower.contains("no") && !lower.contains("not sure")
+                  ? "missing"
+                  : (lower.contains("not sure") || lower.contains("unsure") ? "needs_confirmation" : "ready");
+              String hint = switch (eff) {
+                case "missing" -> "May require alternative eligibility proof";
+                case "needs_confirmation" -> "Verify on official portal";
+                default -> "Meets criterion";
+              };
+              Map<String, Object> optMap = new LinkedHashMap<>();
+              optMap.put("label", label);
+              optMap.put("hint", hint);
+              optMap.put("effectStatus", eff);
+              normOptions.add(optMap);
+            }
+          }
+        }
+        if (normOptions.isEmpty()) {
+          normOptions.add(Map.of("label", "Yes", "hint", "Meets criterion", "effectStatus", "ready"));
+          normOptions.add(Map.of("label", "Not sure", "hint", "Verify on official portal", "effectStatus", "needs_confirmation"));
+        }
+
+        Map<String, Object> qNormalized = new LinkedHashMap<>();
+        qNormalized.put("id", qId);
+        qNormalized.put("shortLabel", shortLabel);
+        qNormalized.put("title", title);
+        qNormalized.put("subtitle", subtitle);
+        qNormalized.put("why", why);
+        String linkedId = clampStr(asString(qMap.get("linkedChecklistId")), 64, "");
+        if (!linkedId.isEmpty()) qNormalized.put("linkedChecklistId", linkedId);
+        qNormalized.put("options", normOptions);
+        out.add(qNormalized);
+      }
+    }
+    if (out.isEmpty()) {
+      Map<String, Object> fallback = new LinkedHashMap<>();
+      fallback.put("id", "basic_eligibility");
+      fallback.put("shortLabel", "Eligibility");
+      fallback.put("title", "Do you meet the official residency and income criteria for " + shortName + "?");
+      fallback.put("subtitle", "Confirm before preparing documents.");
+      fallback.put("why", "Helps tailor your document checklist.");
+      fallback.put("options", List.of(
+          Map.of("label", "Yes", "hint", "Matches official criteria", "effectStatus", "ready"),
+          Map.of("label", "Not sure", "hint", "Verify on official portal", "effectStatus", "needs_confirmation"),
+          Map.of("label", "No", "hint", "Review alternative eligibility rules", "effectStatus", "missing")));
+      out.add(fallback);
+    }
+    return out;
+  }
+
+  private List<Map<String, Object>> normalizeChecklist(Object rawChecklist, String portalLabel) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    if (rawChecklist instanceof List<?> cList) {
+      int limit = Math.min(15, cList.size());
+      for (int i = 0; i < limit; i++) {
+        Object itemObj = cList.get(i);
+        if (!(itemObj instanceof Map<?, ?> cMap)) continue;
+        String cId = clampStr(
+            asString(cMap.get("id")).replaceAll("[^a-zA-Z0-9_-]+", "_"),
+            40,
+            "doc_" + (i + 1));
+        String title = clampStr(asString(cMap.get("title")), 120, "Supporting Document " + (i + 1));
+        String descRaw = asString(cMap.get("description")).isBlank()
+            ? asString(cMap.get("why"))
+            : asString(cMap.get("description"));
+        String description = clampStr(descRaw, 220, "Keep original and self-attested copy ready for verification.");
+        String rawDef = asString(cMap.get("defaultStatus")).trim();
+        String defaultStatus = Set.of("ready", "needs_confirmation", "missing", "not_checked").contains(rawDef)
+            ? rawDef
+            : "needs_confirmation";
+        String hintRaw = asString(cMap.get("nextStepHint")).isBlank()
+            ? asString(cMap.get("portalStep"))
+            : asString(cMap.get("nextStepHint"));
+        String nextStepHint = clampStr(hintRaw, 220, "Verify details on " + portalLabel + " before submitting.");
+
+        Map<String, Object> cNormalized = new LinkedHashMap<>();
+        cNormalized.put("id", cId);
+        cNormalized.put("title", title);
+        cNormalized.put("description", description);
+        cNormalized.put("defaultStatus", defaultStatus);
+        cNormalized.put("nextStepHint", nextStepHint);
+        out.add(cNormalized);
+      }
+    }
+    if (out.isEmpty()) {
+      Map<String, Object> fallback = new LinkedHashMap<>();
+      fallback.put("id", "identity_residence");
+      fallback.put("title", "Identity & Residence Proof");
+      fallback.put("description", "Official identity and state residence proof required for verification.");
+      fallback.put("defaultStatus", "needs_confirmation");
+      fallback.put("nextStepHint", "Verify originals on " + portalLabel + " before visiting the portal.");
+      out.add(fallback);
+    }
+    return out;
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> normalizeSampleDoc(
+      Object rawSample, String rawId, String shortName, String portalLabel, String stateLabel) {
+    Map<String, Object> src = rawSample instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+    List<String> lines = new ArrayList<>();
+    if (src.get("excerptLines") instanceof List<?> rawLines) {
+      for (int i = 0; i < Math.min(6, rawLines.size()); i++) {
+        String s = clampStr(asString(rawLines.get(i)), 160, "");
+        if (!s.isEmpty()) lines.add(s);
+      }
+    }
+    if (lines.isEmpty()) {
+      lines.add("Official portal: " + portalLabel);
+      lines.add("Non-sensitive preparation sample");
+    }
+    List<Object> fields = new ArrayList<>();
+    if (src.get("fields") instanceof List<?> rawFields) {
+      for (int i = 0; i < Math.min(8, rawFields.size()); i++) {
+        if (rawFields.get(i) != null) fields.add(rawFields.get(i));
+      }
+    }
+    if (fields.isEmpty()) {
+      fields.add(Map.of(
+          "id", "jurisdiction",
+          "label", "Jurisdiction",
+          "value", stateLabel,
+          "confidence", 0.95,
+          "pageRef", "Page 1"));
+    }
+
+    Map<String, Object> doc = new LinkedHashMap<>();
+    doc.put("fileName", clampStr(asString(src.get("fileName")), 120, rawId + "_sample.pdf"));
+    doc.put("fileSize", clampStr(asString(src.get("fileSize")), 40, "400 KB"));
+    doc.put("pages", clampStr(asString(src.get("pages")), 40, "1 page"));
+    doc.put("excerptTitle", clampStr(asString(src.get("excerptTitle")), 120, shortName + " — Sample Paper"));
+    doc.put("excerptLines", lines);
+    doc.put("fields", fields);
+    return doc;
   }
 
   private static String clampStr(String raw, int maxLen, String fallback) {
@@ -725,13 +895,15 @@ public class SchemeCatalogService {
     return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
   }
 
-  public boolean verifyAdminBearerToken(String authHeader) {
+  public record VerifiedFirebaseUser(String uid, String email, boolean emailVerified, String bearerToken) {}
+
+  public Optional<VerifiedFirebaseUser> verifyFirebaseBearerToken(String authHeader) {
     if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-      return false;
+      return Optional.empty();
     }
     String token = authHeader.substring(7).trim();
     if (token.length() < 20 || firebaseApiKey.isEmpty()) {
-      return false;
+      return Optional.empty();
     }
     try {
       String body = objectMapper.writeValueAsString(Map.of("idToken", token));
@@ -746,29 +918,43 @@ public class SchemeCatalogService {
               .build();
       HttpResponse<String> resp = authHttpClient.send(req, HttpResponse.BodyHandlers.ofString());
       if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-        return false;
+        return Optional.empty();
       }
       Map<String, Object> parsed =
           objectMapper.readValue(resp.body(), new TypeReference<Map<String, Object>>() {});
       Object usersObj = parsed.get("users");
       if (!(usersObj instanceof List<?> usersList) || usersList.isEmpty()) {
-        return false;
+        return Optional.empty();
       }
       Object first = usersList.get(0);
       if (!(first instanceof Map<?, ?> u)) {
-        return false;
+        return Optional.empty();
       }
       String uid = asString(u.get("localId")).trim();
       String email = asString(u.get("email")).trim().toLowerCase(Locale.ROOT);
       boolean verified = Boolean.TRUE.equals(u.get("emailVerified"));
       if (uid.isEmpty() || email.isEmpty() || !verified) {
-        return false;
+        return Optional.empty();
       }
-      if ("devstar4932@gcplab.me".equals(email)) {
+      return Optional.of(new VerifiedFirebaseUser(uid, email, true, token));
+    } catch (Exception ex) {
+      log.warn("Firebase ID token verification error: {}", ex.getMessage());
+      return Optional.empty();
+    }
+  }
+
+  public boolean verifyAdminBearerToken(String authHeader) {
+    Optional<VerifiedFirebaseUser> verifiedOpt = verifyFirebaseBearerToken(authHeader);
+    if (verifiedOpt.isEmpty()) {
+      return false;
+    }
+    VerifiedFirebaseUser user = verifiedOpt.get();
+    try {
+      if ("devstar4932@gcplab.me".equals(user.email())) {
         return true;
       }
       if (firestore != null) {
-        var adminSnap = firestore.collection("admins").document(uid).get().get();
+        var adminSnap = firestore.collection("admins").document(user.uid()).get().get();
         return adminSnap.exists();
       }
       if (!firebaseProjectId.isEmpty() && !firebaseDatabaseId.isEmpty()) {
@@ -780,9 +966,9 @@ public class SchemeCatalogService {
                             + "/databases/"
                             + firebaseDatabaseId
                             + "/documents/admins/"
-                            + uid))
+                            + user.uid()))
                 .timeout(Duration.ofSeconds(6))
-                .header("Authorization", "Bearer " + token)
+                .header("Authorization", "Bearer " + user.bearerToken())
                 .GET()
                 .build();
         HttpResponse<String> fsResp = authHttpClient.send(fsReq, HttpResponse.BodyHandlers.ofString());

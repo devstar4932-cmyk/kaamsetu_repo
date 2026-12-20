@@ -492,6 +492,8 @@ export function verifyPaymentOrder(params: {
 export async function sendPlanSmsNotification(params: {
   mobileNumber: string;
   message: string;
+  txId?: string;
+  orderId?: string;
 }): Promise<{ queued: boolean; service: string; error?: string }> {
   try {
     return await postJson<{ queued: boolean; service: string; error?: string }>(

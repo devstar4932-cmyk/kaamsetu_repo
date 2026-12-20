@@ -129,7 +129,7 @@ public class KaamSetuApiController {
   @PostMapping("/schemes/discover")
   public Map<String, Object> discoverScheme(
       HttpServletRequest request,
-      @RequestHeader(value = "X-KaamSetu-Uid", required = false) String userId,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
       @RequestBody DiscoverSchemeRequest body) {
     if (body == null || body.query() == null || body.query().trim().length() < 3) {
       throw new ResponseStatusException(
@@ -149,11 +149,16 @@ public class KaamSetuApiController {
     if (safeState.length() > 60) {
       safeState = safeState.substring(0, 60);
     }
+    String verifiedOwnerId = schemeCatalogService
+        .verifyFirebaseBearerToken(authHeader)
+        .map(SchemeCatalogService.VerifiedFirebaseUser::uid)
+        .orElse("public-discovery");
     Map<String, Object> discovered = geminiService.discoverScheme(safeQuery, safeState);
     Map<String, Object> scheme = (Map<String, Object>) discovered.get("scheme");
     if (scheme != null) {
-      schemeCatalogService.upsertScheme(scheme, userId);
-      schemeVectorService.upsertScheme(scheme);
+      Map<String, Object> persisted = schemeCatalogService.upsertScheme(scheme, verifiedOwnerId);
+      discovered.put("scheme", persisted);
+      schemeVectorService.upsertScheme(persisted);
     }
     return discovered;
   }
@@ -196,15 +201,18 @@ public class KaamSetuApiController {
   }
 
   @PostMapping("/vectors/build")
-  public Map<String, Object> vectorBuild() {
+  public Map<String, Object> vectorBuild(
+      @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    requireVerifiedAdmin(authHeader);
     int rebuilt = schemeVectorService.rebuildFromCatalog();
     return Map.of("mode", "local", "localUpdated", rebuilt, "tokensUsed", 0, "stats", schemeVectorService.stats());
   }
 
   @PostMapping("/schemes/sync")
   public Map<String, Object> syncSchemes(
-      @RequestHeader(value = "X-KaamSetu-Uid", required = false) String userId) {
-    int synced = schemeCatalogService.syncSeedCatalogToFirestore(userId);
+      @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    SchemeCatalogService.VerifiedFirebaseUser admin = requireVerifiedAdmin(authHeader);
+    int synced = schemeCatalogService.syncSeedCatalogToFirestore(admin.uid());
     schemeCatalogService.refreshFromFirestore();
     return Map.of(
         "syncedCount", synced,
@@ -216,20 +224,21 @@ public class KaamSetuApiController {
 
   @PostMapping("/jobs/sync-schemes")
   public Map<String, Object> runSyncSchemesJob(
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
       @RequestHeader(value = "X-Sync-Secret", required = false) String providedSecret,
       @RequestBody(required = false) NightlySyncJobRequest body) {
     String trigger = (body != null && body.trigger() != null && !body.trigger().isBlank())
         ? body.trigger().trim()
         : "api-job-trigger";
     String trimmedProvided = providedSecret == null ? "" : providedSecret.trim();
-    if (!syncJobSecret.isEmpty()) {
-      boolean match = !trimmedProvided.isEmpty()
-          && MessageDigest.isEqual(
-              syncJobSecret.getBytes(StandardCharsets.UTF_8),
-              trimmedProvided.getBytes(StandardCharsets.UTF_8));
-      if (!match) {
-        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid X-Sync-Secret header.");
-      }
+    boolean secretAuthorized = !syncJobSecret.isEmpty()
+        && !trimmedProvided.isEmpty()
+        && MessageDigest.isEqual(
+            syncJobSecret.getBytes(StandardCharsets.UTF_8),
+            trimmedProvided.getBytes(StandardCharsets.UTF_8));
+    if (!secretAuthorized && !schemeCatalogService.verifyAdminBearerToken(authHeader)) {
+      throw new ResponseStatusException(
+          HttpStatus.UNAUTHORIZED, "Valid X-Sync-Secret or Owner Admin authentication required.");
     }
     int maxNew = body != null && body.maxNew() != null ? body.maxNew() : 3;
     List<String> existingIds = body != null ? body.existingIds() : null;
@@ -268,8 +277,8 @@ public class KaamSetuApiController {
   public Map<String, Object> getSession(
       HttpSession httpSession,
       @PathVariable String schemeId,
-      @RequestHeader(value = "X-KaamSetu-Uid", required = false) String userId) {
-    String ownerId = resolveOwnerId(userId, httpSession);
+      @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    String ownerId = resolveVerifiedOwnerId(authHeader, httpSession);
     return sessionPersistenceService
         .loadSession(ownerId, schemeId)
         .map(s -> Map.<String, Object>of(
@@ -285,9 +294,9 @@ public class KaamSetuApiController {
   public Map<String, Object> saveSession(
       HttpSession httpSession,
       @PathVariable String schemeId,
-      @RequestHeader(value = "X-KaamSetu-Uid", required = false) String userId,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
       @RequestBody Map<String, Object> payload) {
-    String ownerId = resolveOwnerId(userId, httpSession);
+    String ownerId = resolveVerifiedOwnerId(authHeader, httpSession);
     return sessionPersistenceService.saveSession(ownerId, schemeId, payload);
   }
 
@@ -295,15 +304,28 @@ public class KaamSetuApiController {
   public Map<String, Object> deleteSession(
       HttpSession httpSession,
       @PathVariable String schemeId,
-      @RequestHeader(value = "X-KaamSetu-Uid", required = false) String userId) {
-    String ownerId = resolveOwnerId(userId, httpSession);
+      @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    String ownerId = resolveVerifiedOwnerId(authHeader, httpSession);
     sessionPersistenceService.deleteSession(ownerId, schemeId);
     return Map.of("deleted", true);
   }
 
-  private static String resolveOwnerId(String userId, HttpSession session) {
-    if (userId != null && !userId.isBlank()) {
-      return userId.trim();
+  private SchemeCatalogService.VerifiedFirebaseUser requireVerifiedAdmin(String authHeader) {
+    Optional<SchemeCatalogService.VerifiedFirebaseUser> user =
+        schemeCatalogService.verifyFirebaseBearerToken(authHeader);
+    if (user.isEmpty() || !schemeCatalogService.verifyAdminBearerToken(authHeader)) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Owner Admin verification failed.");
+    }
+    return user.get();
+  }
+
+  private String resolveVerifiedOwnerId(String authHeader, HttpSession session) {
+    if (authHeader != null && !authHeader.isBlank()) {
+      return schemeCatalogService
+          .verifyFirebaseBearerToken(authHeader)
+          .map(SchemeCatalogService.VerifiedFirebaseUser::uid)
+          .orElseThrow(() -> new ResponseStatusException(
+              HttpStatus.UNAUTHORIZED, "Invalid or expired Firebase ID token."));
     }
     return "anon-" + session.getId();
   }

@@ -92,6 +92,120 @@ ensure_cloudshell_auth_domain() {
 
 ensure_cloudshell_auth_domain
 
+# Resolve public Firebase Web Client config without committing keys to Git:
+#   1) Existing env / .env (VITE_FIREBASE_API_KEY / FIREBASE_WEB_API_KEY)
+#   2) Optional local gitignored firebase-applet-config.json or admin-web/src/firebase-config.json
+#   3) Firebase Management API via gcloud auth (auto-works on fresh `git pull` in Cloud Shell)
+resolve_firebase_client_config() {
+  if [[ -n "${VITE_FIREBASE_API_KEY:-}" ]]; then
+    export VITE_FIREBASE_PROJECT_ID="${VITE_FIREBASE_PROJECT_ID:-$GCP_PROJECT_ID}"
+    export VITE_FIREBASE_FIRESTORE_DATABASE_ID="${VITE_FIREBASE_FIRESTORE_DATABASE_ID:-$FIRESTORE_DATABASE_ID}"
+    export VITE_FIREBASE_AUTH_DOMAIN="${VITE_FIREBASE_AUTH_DOMAIN:-${GCP_PROJECT_ID}.firebaseapp.com}"
+    export VITE_FIREBASE_STORAGE_BUCKET="${VITE_FIREBASE_STORAGE_BUCKET:-${GCP_PROJECT_ID}.firebasestorage.app}"
+    export FIREBASE_WEB_API_KEY="${FIREBASE_WEB_API_KEY:-$VITE_FIREBASE_API_KEY}"
+    echo "✅ Using Firebase Web config from environment/.env (${VITE_FIREBASE_PROJECT_ID})."
+    return 0
+  fi
+
+  local cfg_file=""
+  if [[ -f "$ROOT_DIR/firebase-applet-config.json" ]]; then
+    cfg_file="$ROOT_DIR/firebase-applet-config.json"
+  elif [[ -f "$ROOT_DIR/admin-web/src/firebase-config.json" ]]; then
+    cfg_file="$ROOT_DIR/admin-web/src/firebase-config.json"
+  fi
+
+  if [[ -n "$cfg_file" ]] && command -v node >/dev/null 2>&1; then
+    local parsed=""
+    parsed="$(CFG_FILE="$cfg_file" DEFAULT_PROJECT="$GCP_PROJECT_ID" DEFAULT_DB="$FIRESTORE_DATABASE_ID" node -e '
+      const fs = require("fs");
+      const raw = JSON.parse(fs.readFileSync(process.env.CFG_FILE, "utf8"));
+      const clean = (v) => String(v || "").replace(/[\t\r\n]/g, "").trim();
+      const fields = [
+        clean(raw.apiKey),
+        clean(raw.authDomain),
+        clean(raw.projectId) || process.env.DEFAULT_PROJECT,
+        clean(raw.storageBucket),
+        clean(raw.messagingSenderId),
+        clean(raw.appId),
+        clean(raw.firestoreDatabaseId) || process.env.DEFAULT_DB,
+        clean(raw.measurementId),
+      ];
+      process.stdout.write(fields.join("\t"));
+    ' 2>/dev/null || true)"
+    if [[ -n "$parsed" ]]; then
+      IFS=$'\t' read -r _api _auth _proj _bucket _sender _app _db _meas <<< "$parsed"
+      if [[ -n "${_api:-}" ]]; then
+        export VITE_FIREBASE_API_KEY="${_api}"
+        export VITE_FIREBASE_AUTH_DOMAIN="${_auth:-${_proj}.firebaseapp.com}"
+        export VITE_FIREBASE_PROJECT_ID="${_proj:-$GCP_PROJECT_ID}"
+        export VITE_FIREBASE_STORAGE_BUCKET="${_bucket:-${_proj}.firebasestorage.app}"
+        export VITE_FIREBASE_MESSAGING_SENDER_ID="${_sender:-}"
+        export VITE_FIREBASE_APP_ID="${_app:-}"
+        export VITE_FIREBASE_FIRESTORE_DATABASE_ID="${_db:-$FIRESTORE_DATABASE_ID}"
+        export VITE_FIREBASE_MEASUREMENT_ID="${_meas:-}"
+        export FIREBASE_WEB_API_KEY="${FIREBASE_WEB_API_KEY:-$_api}"
+        echo "✅ Loaded Firebase Web config from $(basename "$cfg_file") (${VITE_FIREBASE_PROJECT_ID})."
+        return 0
+      fi
+    fi
+  fi
+
+  if command -v gcloud >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
+    local token
+    token="$(gcloud auth print-access-token 2>/dev/null || true)"
+    if [[ -n "$token" ]]; then
+      local apps_json app_id config_json parsed
+      apps_json="$(curl -fsS -H "Authorization: Bearer ${token}" -H "x-goog-user-project: ${GCP_PROJECT_ID}" \
+        "https://firebase.googleapis.com/v1beta1/projects/${GCP_PROJECT_ID}/webApps" 2>/dev/null || true)"
+      app_id="$(APPS_JSON="$apps_json" node -e '
+        const data = JSON.parse(process.env.APPS_JSON || "{}");
+        const first = Array.isArray(data.apps) ? data.apps[0] : null;
+        process.stdout.write(first && first.appId ? String(first.appId).trim() : "");
+      ' 2>/dev/null || true)"
+      if [[ -n "$app_id" ]]; then
+        config_json="$(curl -fsS -H "Authorization: Bearer ${token}" -H "x-goog-user-project: ${GCP_PROJECT_ID}" \
+          "https://firebase.googleapis.com/v1beta1/projects/${GCP_PROJECT_ID}/webApps/${app_id}/config" 2>/dev/null || true)"
+        parsed="$(CFG_JSON="$config_json" DEFAULT_PROJECT="$GCP_PROJECT_ID" DEFAULT_DB="$FIRESTORE_DATABASE_ID" node -e '
+          const raw = JSON.parse(process.env.CFG_JSON || "{}");
+          const clean = (v) => String(v || "").replace(/[\t\r\n]/g, "").trim();
+          const fields = [
+            clean(raw.apiKey),
+            clean(raw.authDomain),
+            clean(raw.projectId) || process.env.DEFAULT_PROJECT,
+            clean(raw.storageBucket),
+            clean(raw.messagingSenderId),
+            clean(raw.appId),
+            process.env.DEFAULT_DB,
+            clean(raw.measurementId),
+          ];
+          process.stdout.write(fields.join("\t"));
+        ' 2>/dev/null || true)"
+        if [[ -n "$parsed" ]]; then
+          IFS=$'\t' read -r _api _auth _proj _bucket _sender _app _db _meas <<< "$parsed"
+          if [[ -n "${_api:-}" ]]; then
+            export VITE_FIREBASE_API_KEY="${_api}"
+            export VITE_FIREBASE_AUTH_DOMAIN="${_auth:-${_proj}.firebaseapp.com}"
+            export VITE_FIREBASE_PROJECT_ID="${_proj:-$GCP_PROJECT_ID}"
+            export VITE_FIREBASE_STORAGE_BUCKET="${_bucket:-${_proj}.firebasestorage.app}"
+            export VITE_FIREBASE_MESSAGING_SENDER_ID="${_sender:-}"
+            export VITE_FIREBASE_APP_ID="${_app:-}"
+            export VITE_FIREBASE_FIRESTORE_DATABASE_ID="${_db:-$FIRESTORE_DATABASE_ID}"
+            export VITE_FIREBASE_MEASUREMENT_ID="${_meas:-}"
+            export FIREBASE_WEB_API_KEY="${FIREBASE_WEB_API_KEY:-$_api}"
+            echo "✅ Resolved Firebase Web config via gcloud (${VITE_FIREBASE_PROJECT_ID}, app ${_app})."
+            return 0
+          fi
+        fi
+      fi
+    fi
+  fi
+
+  echo "⚠️  Firebase Web config not found locally or via gcloud (${GCP_PROJECT_ID})."
+  echo "   Google Sign-In / Firestore client features need VITE_FIREBASE_API_KEY & VITE_FIREBASE_APP_ID in .env (or enable firebase.googleapis.com)."
+}
+
+resolve_firebase_client_config
+
 PIDS=()
 DOCKER_BACKEND=""
 DOCKER_REDIS=""
@@ -199,6 +313,7 @@ elif command -v docker >/dev/null 2>&1; then
     -e GEMINI_API_KEY="${GEMINI_API_KEY:-}" \
     -e GCP_PROJECT_ID="$GCP_PROJECT_ID" \
     -e FIRESTORE_DATABASE_ID="$FIRESTORE_DATABASE_ID" \
+    -e FIREBASE_WEB_API_KEY="${FIREBASE_WEB_API_KEY:-}" \
     -e VOICE_SESSION_SECRET="${VOICE_SESSION_SECRET:-}" \
     -e SYNC_JOB_SECRET="${SYNC_JOB_SECRET:-}" \
     -e REDIS_HOST="${REDIS_HOST:-}" \

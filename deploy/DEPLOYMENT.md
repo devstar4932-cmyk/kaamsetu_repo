@@ -30,11 +30,26 @@ npm install
 EXPO_PUBLIC_API_BASE_URL=http://localhost:8080 npx expo start
 ```
 
-## 3. Deploy & Scale Independently on Google Cloud Run
+## 3. Budget-Safe Zero-Bill Cloud Run Deploy ($0 Idle / Max 1 Instance)
+
+Ideal for temporary trial credits (`min-instances=0`, `max-instances=1`, `--cpu-throttling`, auto-resolved Firebase Web config):
+
+```bash
+export GEMINI_API_KEY="your-gemini-api-key"
+bash scripts/deploy-cloudrun-free.sh
+```
+
+To remove all Cloud Run services and container images immediately after testing:
+
+```bash
+bash scripts/deploy-cloudrun-free.sh --teardown
+```
+
+## 4. Deploy & Scale Split Services on Google Cloud Run
 
 ```bash
 gcloud builds submit --config deploy/cloudbuild-split.yaml \
   --substitutions=_REGION=asia-south1
 ```
 
-After deploying, add both the `kaamsetu-citizen-web` and `kaamsetu-admin-web` domains to **Firebase Console → Authentication → Settings → Authorized domains** so Google Sign-In works across both origins.
+Both `cloudbuild.yaml` and `deploy/cloudbuild-split.yaml` automatically resolve public `VITE_FIREBASE_*` build args and `FIREBASE_WEB_API_KEY` from Cloud Build substitutions or the Firebase Management API. After deploying, add your deployed `.run.app` domains to **Firebase Console → Authentication → Settings → Authorized domains** so Google Sign-In works across those origins.

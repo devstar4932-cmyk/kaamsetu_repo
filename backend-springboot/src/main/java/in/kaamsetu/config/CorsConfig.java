@@ -12,6 +12,9 @@ public class CorsConfig implements WebMvcConfigurer {
   @Value("${kaamsetu.cors.allowed-origins}")
   private String allowedOrigins;
 
+  @Value("${APP_URL:}")
+  private String appUrl;
+
   @Override
   public void addCorsMappings(CorsRegistry registry) {
     java.util.List<String> patterns = new java.util.ArrayList<>(
@@ -20,8 +23,15 @@ public class CorsConfig implements WebMvcConfigurer {
             .map(s -> s.replaceAll("/+$", ""))
             .filter(s -> !s.isEmpty() && !"*".equals(s) && (s.startsWith("http://") || s.startsWith("https://")))
             .toList());
-    // Allow Google Cloud Shell Web Preview origins (e.g., https://3000-cs-....cloudshell.dev)
+    String cleanAppUrl = appUrl == null ? "" : appUrl.trim().replaceAll("/+$", "");
+    if (!cleanAppUrl.isEmpty() && !"*".equals(cleanAppUrl)
+        && (cleanAppUrl.startsWith("http://") || cleanAppUrl.startsWith("https://"))) {
+      patterns.add(cleanAppUrl);
+    }
+    // Allow Google Cloud Shell & AI Studio Web Preview origins
     patterns.add("https://*.cloudshell.dev");
+    patterns.add("https://ais-dev-*.run.app");
+    patterns.add("https://ais-pre-*.run.app");
 
     registry.addMapping("/api/**")
         .allowedOriginPatterns(patterns.toArray(String[]::new))

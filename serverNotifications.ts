@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -21,21 +22,46 @@ interface FirebaseAppletConfig {
 let cachedFirebaseConfig: FirebaseAppletConfig | null = null;
 function loadFirebaseAppletConfig(): FirebaseAppletConfig | null {
   if (cachedFirebaseConfig) return cachedFirebaseConfig;
+
+  let fileParsed: Partial<FirebaseAppletConfig> = {};
   try {
     const raw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<FirebaseAppletConfig>;
-    if (parsed.projectId && parsed.apiKey && parsed.firestoreDatabaseId) {
-      cachedFirebaseConfig = {
-        projectId: parsed.projectId,
-        apiKey: parsed.apiKey,
-        firestoreDatabaseId: parsed.firestoreDatabaseId,
-      };
-      return cachedFirebaseConfig;
-    }
+    fileParsed = JSON.parse(raw) as Partial<FirebaseAppletConfig>;
   } catch {
-    // Ignore missing file in isolated unit test runs
+    // Optional when running from env vars or isolated unit tests
+  }
+
+  const projectId = (
+    process.env.GCP_PROJECT_ID ||
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    fileParsed.projectId ||
+    ''
+  ).trim();
+  const apiKey = (
+    process.env.FIREBASE_WEB_API_KEY ||
+    process.env.VITE_FIREBASE_API_KEY ||
+    fileParsed.apiKey ||
+    ''
+  ).trim();
+  const firestoreDatabaseId = (
+    process.env.FIRESTORE_DATABASE_ID ||
+    process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
+    fileParsed.firestoreDatabaseId ||
+    '(default)'
+  ).trim();
+
+  if (projectId && apiKey && firestoreDatabaseId) {
+    cachedFirebaseConfig = { projectId, apiKey, firestoreDatabaseId };
+    return cachedFirebaseConfig;
   }
   return null;
+}
+
+export interface VerifiedFirebaseUser {
+  uid: string;
+  email: string;
+  token: string;
 }
 
 export interface VerifiedAdminCaller {
@@ -43,7 +69,7 @@ export interface VerifiedAdminCaller {
   email: string;
 }
 
-export async function verifyAdminFirebaseToken(authHeader?: string): Promise<VerifiedAdminCaller> {
+export async function verifyFirebaseUserToken(authHeader?: string): Promise<VerifiedFirebaseUser> {
   const token = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
     ? authHeader.slice(7).trim()
     : '';
@@ -74,8 +100,19 @@ export async function verifyAdminFirebaseToken(authHeader?: string): Promise<Ver
     throw new Error('Verified Google account required.');
   }
 
-  const uid = fbUser.localId;
-  const email = fbUser.email.trim().toLowerCase();
+  return {
+    uid: fbUser.localId,
+    email: fbUser.email.trim().toLowerCase(),
+    token,
+  };
+}
+
+export async function verifyAdminFirebaseToken(authHeader?: string): Promise<VerifiedAdminCaller> {
+  const fbCfg = loadFirebaseAppletConfig();
+  if (!fbCfg) {
+    throw new Error('Firebase configuration is unavailable on the server.');
+  }
+  const { uid, email, token } = await verifyFirebaseUserToken(authHeader);
   if (email === OWNER_ADMIN_EMAIL) {
     return { uid, email };
   }
@@ -91,6 +128,67 @@ export async function verifyAdminFirebaseToken(authHeader?: string): Promise<Ver
     throw new Error('Owner Admin privileges required.');
   }
   return { uid, email };
+}
+
+const pendingSmsReceipts = new Map<string, { orderId: string; expiresAtMs: number }>();
+
+export function recordVerifiedPaymentReceipt(txId: string, orderId: string): void {
+  const cleanTx = String(txId || '').trim();
+  const cleanOrder = String(orderId || '').trim();
+  if (!cleanTx || !cleanOrder) return;
+  const now = Date.now();
+  if (pendingSmsReceipts.size >= 2000) {
+    for (const [k, v] of pendingSmsReceipts.entries()) {
+      if (v.expiresAtMs < now) pendingSmsReceipts.delete(k);
+    }
+    if (pendingSmsReceipts.size >= 2000) {
+      pendingSmsReceipts.clear();
+    }
+  }
+  pendingSmsReceipts.set(cleanTx, { orderId: cleanOrder, expiresAtMs: now + 15 * 60 * 1000 });
+}
+
+export function consumeVerifiedPaymentReceipt(txId?: string, orderId?: string): boolean {
+  const cleanTx = String(txId || '').trim();
+  const cleanOrder = String(orderId || '').trim();
+  if (!cleanTx || !cleanOrder) return false;
+  const entry = pendingSmsReceipts.get(cleanTx);
+  if (!entry) return false;
+  pendingSmsReceipts.delete(cleanTx);
+  return entry.expiresAtMs >= Date.now() && entry.orderId === cleanOrder;
+}
+
+export async function isAuthorizedSyncJobRequest(params: {
+  configuredSecret?: string;
+  providedSecret?: string;
+  authHeader?: string;
+  adminVerifier?: (authHeader?: string) => Promise<VerifiedAdminCaller>;
+}): Promise<{ authorized: boolean; reason?: string }> {
+  const configured = String(params.configuredSecret || '').trim();
+  const provided = String(params.providedSecret || '').trim();
+  if (configured && provided) {
+    const expectedBuf = Buffer.from(configured);
+    const actualBuf = Buffer.from(provided);
+    if (expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+      return { authorized: true };
+    }
+  }
+  const verifyAdmin = params.adminVerifier || verifyAdminFirebaseToken;
+  if (typeof params.authHeader === 'string' && params.authHeader.startsWith('Bearer ')) {
+    try {
+      await verifyAdmin(params.authHeader);
+      return { authorized: true };
+    } catch (err) {
+      return {
+        authorized: false,
+        reason: err instanceof Error ? err.message : 'Owner Admin authentication failed.',
+      };
+    }
+  }
+  return {
+    authorized: false,
+    reason: 'Valid X-Sync-Secret header or Owner Admin authentication required.',
+  };
 }
 
 export interface NotificationProviderStatus {

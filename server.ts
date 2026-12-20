@@ -11,10 +11,14 @@ import { KaamSetuVectorDb, type VectorSchemeInput } from './vectorDb.ts';
 import { DEFAULT_PLAN_SERVICES } from './src/utils/monetization.ts';
 import { isValidEmailAddress, normalizeMobileNumber } from './src/utils/contactValidation.ts';
 import {
+  consumeVerifiedPaymentReceipt,
   dispatchEmailNotification,
   dispatchSmsNotification,
   getNotificationProviderStatus,
+  isAuthorizedSyncJobRequest,
+  recordVerifiedPaymentReceipt,
   verifyAdminFirebaseToken,
+  verifyFirebaseUserToken,
 } from './serverNotifications.ts';
 import { KaamSetuDataOrchestrator } from './serverDataProvider.ts';
 import type { DataProviderMode } from './src/utils/dataProviderRouting.ts';
@@ -444,6 +448,8 @@ async function startServer() {
       }
     }
 
+    recordVerifiedPaymentReceipt(txId, orderId);
+
     res.json({
       verified: true,
       mode: 'sandbox',
@@ -619,11 +625,35 @@ async function startServer() {
         res.status(400).json({ error: 'mobileNumber and message are required.' });
         return;
       }
+      let authorized = false;
+      try {
+        await verifyFirebaseUserToken(req.headers.authorization);
+        authorized = true;
+      } catch {
+        const txId = typeof req.body?.txId === 'string' ? req.body.txId : '';
+        const orderId = typeof req.body?.orderId === 'string' ? req.body.orderId : '';
+        authorized = consumeVerifiedPaymentReceipt(txId, orderId);
+      }
+      if (!authorized) {
+        res.status(401).json({
+          error: 'Signed-in Firebase user token or verified payment receipt is required.',
+        });
+        return;
+      }
       const result = await dispatchSmsNotification({ toPhone: phone, message });
       res.status(result.ok ? 200 : 400).json({
         queued: result.ok,
         service: result.provider,
         error: result.error,
+      });
+      return;
+    }
+
+    try {
+      await verifyAdminFirebaseToken(req.headers.authorization);
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'Owner Admin authentication required.',
       });
       return;
     }
@@ -687,6 +717,14 @@ async function startServer() {
 
   app.post('/api/vectors/build', async (req: Request, res: Response) => {
     try {
+      try {
+        await verifyAdminFirebaseToken(req.headers.authorization);
+      } catch (authErr) {
+        res.status(401).json({
+          error: authErr instanceof Error ? authErr.message : 'Owner Admin authentication required.',
+        });
+        return;
+      }
       const mode = req.body?.mode === 'gemini' ? 'gemini' : 'local';
       const localUpdated = vectorDb.upsertAll(BACKEND_SCHEMES as unknown as VectorSchemeInput[]);
       let geminiEmbedded = 0;
@@ -1008,17 +1046,14 @@ async function startServer() {
         typeof req.headers['x-sync-secret'] === 'string' ? req.headers['x-sync-secret'].trim() : '';
       const triggerMode = typeof req.body?.trigger === 'string' ? req.body.trigger.trim() : 'on-demand';
 
-      if (configuredSecret) {
-        const expectedBuf = Buffer.from(configuredSecret);
-        const actualBuf = Buffer.from(providedSecret);
-        if (
-          providedSecret.length === 0 ||
-          expectedBuf.length !== actualBuf.length ||
-          !crypto.timingSafeEqual(expectedBuf, actualBuf)
-        ) {
-          res.status(401).json({ error: 'Invalid X-Sync-Secret header.' });
-          return;
-        }
+      const syncAuth = await isAuthorizedSyncJobRequest({
+        configuredSecret,
+        providedSecret,
+        authHeader: req.headers.authorization,
+      });
+      if (!syncAuth.authorized) {
+        res.status(401).json({ error: syncAuth.reason || 'Unauthorized sync job trigger.' });
+        return;
       }
 
       const ai = getGeminiClient();

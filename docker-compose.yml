@@ -103,6 +103,7 @@ services:
       SYNC_JOB_SECRET: "${SYNC_JOB_SECRET:-}"
       GCP_PROJECT_ID: "${GCP_PROJECT_ID:-geminisprints26pnq-4932}"
       FIRESTORE_DATABASE_ID: "${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}"
+      FIREBASE_WEB_API_KEY: "${FIREBASE_WEB_API_KEY:-${VITE_FIREBASE_API_KEY:-}}"
       GCS_BUCKET_NAME: "${GCS_BUCKET_NAME:-}"
       REDIS_HOST: "${REDIS_HOST:-redis}"
       REDIS_PORT: "${REDIS_PORT:-6379}"
@@ -137,6 +138,13 @@ services:
       target: citizen-web
       args:
         VITE_API_BASE_URL: "${VITE_API_BASE_URL:-http://localhost:8080}"
+        VITE_FIREBASE_API_KEY: "${VITE_FIREBASE_API_KEY:-}"
+        VITE_FIREBASE_AUTH_DOMAIN: "${VITE_FIREBASE_AUTH_DOMAIN:-}"
+        VITE_FIREBASE_PROJECT_ID: "${VITE_FIREBASE_PROJECT_ID:-${GCP_PROJECT_ID:-geminisprints26pnq-4932}}"
+        VITE_FIREBASE_STORAGE_BUCKET: "${VITE_FIREBASE_STORAGE_BUCKET:-}"
+        VITE_FIREBASE_MESSAGING_SENDER_ID: "${VITE_FIREBASE_MESSAGING_SENDER_ID:-}"
+        VITE_FIREBASE_APP_ID: "${VITE_FIREBASE_APP_ID:-}"
+        VITE_FIREBASE_FIRESTORE_DATABASE_ID: "${VITE_FIREBASE_FIRESTORE_DATABASE_ID:-${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}}"
     image: kaamsetu-citizen-web:local
     container_name: kaamsetu-citizen-web
     depends_on:
@@ -168,6 +176,13 @@ services:
       args:
         VITE_API_BASE_URL: "${VITE_API_BASE_URL:-http://localhost:8080}"
         VITE_CITIZEN_APP_URL: "${APP_URL:-http://localhost:3000}"
+        VITE_FIREBASE_API_KEY: "${VITE_FIREBASE_API_KEY:-}"
+        VITE_FIREBASE_AUTH_DOMAIN: "${VITE_FIREBASE_AUTH_DOMAIN:-}"
+        VITE_FIREBASE_PROJECT_ID: "${VITE_FIREBASE_PROJECT_ID:-${GCP_PROJECT_ID:-geminisprints26pnq-4932}}"
+        VITE_FIREBASE_STORAGE_BUCKET: "${VITE_FIREBASE_STORAGE_BUCKET:-}"
+        VITE_FIREBASE_MESSAGING_SENDER_ID: "${VITE_FIREBASE_MESSAGING_SENDER_ID:-}"
+        VITE_FIREBASE_APP_ID: "${VITE_FIREBASE_APP_ID:-}"
+        VITE_FIREBASE_FIRESTORE_DATABASE_ID: "${VITE_FIREBASE_FIRESTORE_DATABASE_ID:-${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}}"
     image: kaamsetu-admin-web:local
     container_name: kaamsetu-admin-web
     depends_on:
@@ -199,6 +214,14 @@ services:
       context: .
       dockerfile: Dockerfile
       target: runtime
+      args:
+        VITE_FIREBASE_API_KEY: "${VITE_FIREBASE_API_KEY:-}"
+        VITE_FIREBASE_AUTH_DOMAIN: "${VITE_FIREBASE_AUTH_DOMAIN:-}"
+        VITE_FIREBASE_PROJECT_ID: "${VITE_FIREBASE_PROJECT_ID:-${GCP_PROJECT_ID:-geminisprints26pnq-4932}}"
+        VITE_FIREBASE_STORAGE_BUCKET: "${VITE_FIREBASE_STORAGE_BUCKET:-}"
+        VITE_FIREBASE_MESSAGING_SENDER_ID: "${VITE_FIREBASE_MESSAGING_SENDER_ID:-}"
+        VITE_FIREBASE_APP_ID: "${VITE_FIREBASE_APP_ID:-}"
+        VITE_FIREBASE_FIRESTORE_DATABASE_ID: "${VITE_FIREBASE_FIRESTORE_DATABASE_ID:-${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}}"
     image: kaamsetu-cloudrun:local
     container_name: kaamsetu-cloudrun
     depends_on:
@@ -210,8 +233,10 @@ services:
       PORT: "8080"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
       VOICE_SESSION_SECRET: "${VOICE_SESSION_SECRET:-}"
+      SYNC_JOB_SECRET: "${SYNC_JOB_SECRET:-}"
       GCP_PROJECT_ID: "${GCP_PROJECT_ID:-geminisprints26pnq-4932}"
       FIRESTORE_DATABASE_ID: "${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}"
+      FIREBASE_WEB_API_KEY: "${FIREBASE_WEB_API_KEY:-${VITE_FIREBASE_API_KEY:-}}"
       GCS_BUCKET_NAME: "${GCS_BUCKET_NAME:-}"
       REDIS_HOST: "${REDIS_HOST:-redis}"
       REDIS_PORT: "${REDIS_PORT:-6379}"

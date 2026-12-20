@@ -1,3 +1,4 @@
+import { auth } from '../firebase';
 import { apiUrl } from './apiBase';
 import type { BillingCycle } from './monetization';
 
@@ -108,6 +109,23 @@ export async function fetchPaymentGatewayConfig(): Promise<PaymentGatewayConfig>
   }
 }
 
+async function paymentHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  try {
+    const user = auth.currentUser;
+    if (user) {
+      const token = await user.getIdToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // Ignore token lookup errors
+  }
+  return headers;
+}
+
 export async function createPaymentOrder(params: {
   planId: 'plus' | 'csc_partner';
   billingCycle: BillingCycle;
@@ -117,7 +135,7 @@ export async function createPaymentOrder(params: {
 }): Promise<CreatedPaymentOrder> {
   const resp = await fetch(apiUrl('/api/payments/create-order'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: await paymentHeaders(),
     body: JSON.stringify(params),
   });
   if (!resp.ok) {
@@ -146,7 +164,7 @@ export async function verifyPaymentOrder(params: {
 }): Promise<VerifiedPaymentResult> {
   const resp = await fetch(apiUrl('/api/payments/verify'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: await paymentHeaders(),
     body: JSON.stringify(params),
   });
   if (!resp.ok) {

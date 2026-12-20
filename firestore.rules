@@ -631,7 +631,7 @@ service cloud.firestore {
             isVerifiedUser()
             && incoming().ownerId == request.auth.uid
             && incoming().isPublished == true
-            && incoming().portalUrl.matches('^https://.*')
+            && incoming().portalUrl.matches('^https://([a-z0-9-]+\\.)*(gov\\.in|nic\\.in|org\\.in)(/.*)?$')
           )
         );
 

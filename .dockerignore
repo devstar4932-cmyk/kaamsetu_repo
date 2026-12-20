@@ -13,6 +13,8 @@
 *.pem
 *.key
 service-account*.json
+firebase-applet-config.json
+admin-web/src/firebase-config.json
 
 # Build outputs & dependencies
 node_modules

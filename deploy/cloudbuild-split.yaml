@@ -2,12 +2,9 @@
 # KaamSetu Independently Scalable 3-Service Cloud Run Pipeline
 #
 # Deploys 3 separate Cloud Run services so each tier scales independently:
-#   1. kaamsetu-api          (Java 21 Spring Boot + Cloud Firestore: min 0, max 20, 1Gi)
-#   2. kaamsetu-citizen-web  (React JS / Nginx Citizen SPA:          min 0, max 50, 256Mi)
-#   3. kaamsetu-admin-web    (React JS / Nginx Owner Admin SPA:      min 0, max 3,  256Mi)
-#
-# Mobile App (React Native in ./mobile-react-native):
-#   Set EXPO_PUBLIC_API_BASE_URL to the deployed kaamsetu-api Cloud Run URL.
+#   1. kaamsetu-api          (Java 21 Spring Boot + Cloud Firestore: min 0, max 2, 512Mi)
+#   2. kaamsetu-citizen-web  (React JS / Nginx Citizen SPA:          min 0, max 2, 256Mi)
+#   3. kaamsetu-admin-web    (React JS / Nginx Owner Admin SPA:      min 0, max 1, 256Mi)
 #
 # Usage:
 #   gcloud builds submit --config deploy/cloudbuild-split.yaml \
@@ -21,12 +18,74 @@ substitutions:
   _CITIZEN_SERVICE: kaamsetu-citizen-web
   _ADMIN_SERVICE: kaamsetu-admin-web
   _FIRESTORE_DB_ID: ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00
+  _MAX_API_INSTANCES: "2"
+  _MAX_CITIZEN_INSTANCES: "2"
+  _MAX_ADMIN_INSTANCES: "1"
+  _API_MEMORY: "512Mi"
+  _FIREBASE_PROJECT_ID: ""
+  _VITE_FIREBASE_API_KEY: ""
+  _VITE_FIREBASE_AUTH_DOMAIN: ""
+  _VITE_FIREBASE_PROJECT_ID: ""
+  _VITE_FIREBASE_STORAGE_BUCKET: ""
+  _VITE_FIREBASE_MESSAGING_SENDER_ID: ""
+  _VITE_FIREBASE_APP_ID: ""
+  _VITE_FIREBASE_FIRESTORE_DATABASE_ID: ""
+  _FIREBASE_WEB_API_KEY: ""
 
 options:
   logging: CLOUD_LOGGING_ONLY
   machineType: E2_HIGHCPU_8
 
 steps:
+  # 0. Resolve public Firebase Web config from substitutions or Firebase Management API
+  - id: resolve-firebase-config
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        FB_PROJECT="${_FIREBASE_PROJECT_ID:-${_VITE_FIREBASE_PROJECT_ID:-$PROJECT_ID}}"
+        cat <<EOF > /workspace/firebase.env
+        VITE_FIREBASE_API_KEY=${_VITE_FIREBASE_API_KEY}
+        VITE_FIREBASE_AUTH_DOMAIN=${_VITE_FIREBASE_AUTH_DOMAIN}
+        VITE_FIREBASE_PROJECT_ID=${_VITE_FIREBASE_PROJECT_ID:-$FB_PROJECT}
+        VITE_FIREBASE_STORAGE_BUCKET=${_VITE_FIREBASE_STORAGE_BUCKET}
+        VITE_FIREBASE_MESSAGING_SENDER_ID=${_VITE_FIREBASE_MESSAGING_SENDER_ID}
+        VITE_FIREBASE_APP_ID=${_VITE_FIREBASE_APP_ID}
+        VITE_FIREBASE_FIRESTORE_DATABASE_ID=${_VITE_FIREBASE_FIRESTORE_DATABASE_ID:-${_FIRESTORE_DB_ID}}
+        FIREBASE_WEB_API_KEY=${_FIREBASE_WEB_API_KEY:-${_VITE_FIREBASE_API_KEY}}
+        EOF
+
+        if [[ -z "${_VITE_FIREBASE_API_KEY}" ]]; then
+          TOKEN="$(gcloud auth print-access-token 2>/dev/null || true)"
+          if [[ -n "$TOKEN" ]]; then
+            APPS_JSON="$(curl -fsS -H "Authorization: Bearer ${TOKEN}" -H "x-goog-user-project: ${FB_PROJECT}" \
+              "https://firebase.googleapis.com/v1beta1/projects/${FB_PROJECT}/webApps" 2>/dev/null || true)"
+            APP_ID="$(printf '%s' "$APPS_JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); apps=d.get("apps") or []; print(apps[0].get("appId","") if apps else "")' 2>/dev/null || true)"
+            if [[ -n "$APP_ID" ]]; then
+              CFG_JSON="$(curl -fsS -H "Authorization: Bearer ${TOKEN}" -H "x-goog-user-project: ${FB_PROJECT}" \
+                "https://firebase.googleapis.com/v1beta1/projects/${FB_PROJECT}/webApps/${APP_ID}/config" 2>/dev/null || true)"
+              CFG_JSON="$CFG_JSON" FB_PROJECT="$FB_PROJECT" DB_ID="${_FIRESTORE_DB_ID}" python3 -c '
+        import json, os
+        raw = json.loads(os.environ.get("CFG_JSON") or "{}")
+        if raw.get("apiKey"):
+          lines = [
+            f"VITE_FIREBASE_API_KEY={raw.get(\"apiKey\",\"\")}",
+            f"VITE_FIREBASE_AUTH_DOMAIN={raw.get(\"authDomain\",\"\")}",
+            f"VITE_FIREBASE_PROJECT_ID={raw.get(\"projectId\") or os.environ[\"FB_PROJECT\"]}",
+            f"VITE_FIREBASE_STORAGE_BUCKET={raw.get(\"storageBucket\",\"\")}",
+            f"VITE_FIREBASE_MESSAGING_SENDER_ID={raw.get(\"messagingSenderId\",\"\")}",
+            f"VITE_FIREBASE_APP_ID={raw.get(\"appId\",\"\")}",
+            f"VITE_FIREBASE_FIRESTORE_DATABASE_ID={os.environ[\"DB_ID\"]}",
+            f"FIREBASE_WEB_API_KEY={raw.get(\"apiKey\",\"\")}",
+          ]
+          with open("/workspace/firebase.env", "w") as f:
+            f.write("\n".join(lines) + "\n")
+        ' 2>/dev/null || true
+            fi
+          fi
+        fi
+
   # 1. Build & push Java 21 Spring Boot Backend image (backend-springboot/Dockerfile)
   - id: build-api
     name: gcr.io/cloud-builders/docker
@@ -46,23 +105,45 @@ steps:
   # 2. Deploy Java 21 Spring Boot Backend first and capture its live HTTPS URL
   - id: deploy-api
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
-    waitFor: ['push-api']
+    waitFor: ['push-api', 'resolve-firebase-config']
     entrypoint: bash
     args:
       - -ceu
       - |
+        set -a
+        source /workspace/firebase.env
+        set +a
+        SECRETS_LIST=()
+        if gcloud secrets describe kaamsetu-gemini-api-key >/dev/null 2>&1; then
+          SECRETS_LIST+=("GEMINI_API_KEY=kaamsetu-gemini-api-key:latest")
+        fi
+        if gcloud secrets describe kaamsetu-voice-session-secret >/dev/null 2>&1; then
+          SECRETS_LIST+=("VOICE_SESSION_SECRET=kaamsetu-voice-session-secret:latest")
+        fi
+        if gcloud secrets describe kaamsetu-sync-job-secret >/dev/null 2>&1; then
+          SECRETS_LIST+=("SYNC_JOB_SECRET=kaamsetu-sync-job-secret:latest")
+        fi
+
+        SECRET_ARGS=()
+        if [[ "${#SECRETS_LIST[@]}" -gt 0 ]]; then
+          SECRET_ARGS+=(--set-secrets "$(IFS=,; echo "${SECRETS_LIST[*]}")")
+        fi
+
+        FB_PROJ="${_FIREBASE_PROJECT_ID:-${VITE_FIREBASE_PROJECT_ID:-$PROJECT_ID}}"
         gcloud run deploy "${_API_SERVICE}" \
           --region="${_REGION}" \
           --image="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_API_SERVICE}:$BUILD_ID" \
           --platform=managed \
           --allow-unauthenticated \
           --cpu=1 \
-          --memory=1Gi \
+          --memory="${_API_MEMORY}" \
           --concurrency=80 \
           --min-instances=0 \
-          --max-instances=20 \
-          --set-env-vars="GCP_PROJECT_ID=$PROJECT_ID,FIRESTORE_DATABASE_ID=${_FIRESTORE_DB_ID}" \
-          --set-secrets="GEMINI_API_KEY=kaamsetu-gemini-api-key:latest,VOICE_SESSION_SECRET=kaamsetu-voice-session-secret:latest"
+          --max-instances="${_MAX_API_INSTANCES}" \
+          --cpu-throttling \
+          --timeout=60 \
+          --set-env-vars="GCP_PROJECT_ID=${FB_PROJ},FIRESTORE_DATABASE_ID=${_FIRESTORE_DB_ID},FIREBASE_WEB_API_KEY=${FIREBASE_WEB_API_KEY:-}" \
+          "${SECRET_ARGS[@]}"
         gcloud run services describe "${_API_SERVICE}" --region="${_REGION}" --format='value(status.url)' > /workspace/api_url.txt
 
   # 3. Build, push, and deploy React JS Citizen Web SPA pointing at live Spring Boot API URL
@@ -73,10 +154,20 @@ steps:
     args:
       - -ceu
       - |
+        set -a
+        source /workspace/firebase.env
+        set +a
         API_URL="$(cat /workspace/api_url.txt)"
         docker build \
           --target=citizen-web \
           --build-arg "VITE_API_BASE_URL=${API_URL}" \
+          --build-arg "VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY:-}" \
+          --build-arg "VITE_FIREBASE_AUTH_DOMAIN=${VITE_FIREBASE_AUTH_DOMAIN:-}" \
+          --build-arg "VITE_FIREBASE_PROJECT_ID=${VITE_FIREBASE_PROJECT_ID:-}" \
+          --build-arg "VITE_FIREBASE_STORAGE_BUCKET=${VITE_FIREBASE_STORAGE_BUCKET:-}" \
+          --build-arg "VITE_FIREBASE_MESSAGING_SENDER_ID=${VITE_FIREBASE_MESSAGING_SENDER_ID:-}" \
+          --build-arg "VITE_FIREBASE_APP_ID=${VITE_FIREBASE_APP_ID:-}" \
+          --build-arg "VITE_FIREBASE_FIRESTORE_DATABASE_ID=${VITE_FIREBASE_FIRESTORE_DATABASE_ID:-}" \
           -t "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_CITIZEN_SERVICE}:$BUILD_ID" \
           .
         docker push "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_CITIZEN_SERVICE}:$BUILD_ID"
@@ -97,7 +188,8 @@ steps:
           --memory=256Mi \
           --concurrency=250 \
           --min-instances=0 \
-          --max-instances=50
+          --max-instances="${_MAX_CITIZEN_INSTANCES}" \
+          --cpu-throttling
         gcloud run services describe "${_CITIZEN_SERVICE}" --region="${_REGION}" --format='value(status.url)' > /workspace/citizen_url.txt
 
   # 4. Build, push, and deploy React JS Owner Admin SPA pointing at Spring Boot API + linking Citizen App
@@ -108,11 +200,21 @@ steps:
     args:
       - -ceu
       - |
+        set -a
+        source /workspace/firebase.env
+        set +a
         API_URL="$(cat /workspace/api_url.txt)"
         CITIZEN_URL="$(cat /workspace/citizen_url.txt)"
         docker build \
           --build-arg "VITE_API_BASE_URL=${API_URL}" \
           --build-arg "VITE_CITIZEN_APP_URL=${CITIZEN_URL}" \
+          --build-arg "VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY:-}" \
+          --build-arg "VITE_FIREBASE_AUTH_DOMAIN=${VITE_FIREBASE_AUTH_DOMAIN:-}" \
+          --build-arg "VITE_FIREBASE_PROJECT_ID=${VITE_FIREBASE_PROJECT_ID:-}" \
+          --build-arg "VITE_FIREBASE_STORAGE_BUCKET=${VITE_FIREBASE_STORAGE_BUCKET:-}" \
+          --build-arg "VITE_FIREBASE_MESSAGING_SENDER_ID=${VITE_FIREBASE_MESSAGING_SENDER_ID:-}" \
+          --build-arg "VITE_FIREBASE_APP_ID=${VITE_FIREBASE_APP_ID:-}" \
+          --build-arg "VITE_FIREBASE_FIRESTORE_DATABASE_ID=${VITE_FIREBASE_FIRESTORE_DATABASE_ID:-}" \
           -t "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_ADMIN_SERVICE}:$BUILD_ID" \
           ./admin-web
         docker push "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_ADMIN_SERVICE}:$BUILD_ID"
@@ -133,7 +235,8 @@ steps:
           --memory=256Mi \
           --concurrency=50 \
           --min-instances=0 \
-          --max-instances=3
+          --max-instances="${_MAX_ADMIN_INSTANCES}" \
+          --cpu-throttling
         gcloud run services describe "${_ADMIN_SERVICE}" --region="${_REGION}" --format='value(status.url)' > /workspace/admin_url.txt
 
   # 5. Lock Spring Boot CORS strictly to the live Citizen + Owner Admin Cloud Run origins
@@ -148,4 +251,4 @@ steps:
         ADMIN_URL="$(cat /workspace/admin_url.txt)"
         gcloud run services update "${_API_SERVICE}" \
           --region="${_REGION}" \
-          --update-env-vars="^|^CORS_ALLOWED_ORIGINS=${CITIZEN_URL},${ADMIN_URL}"
+          --update-env-vars="^|^APP_URL=${CITIZEN_URL}|CORS_ALLOWED_ORIGINS=${CITIZEN_URL},${ADMIN_URL}"
