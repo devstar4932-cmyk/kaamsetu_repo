@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_MONETIZATION_CONFIG,
+  DEFAULT_PLAN_SERVICES,
   canUseFeature,
   computeAdminMetrics,
   createDefaultSubscription,
   getPlanPriceInr,
+  getServicesForPlan,
   normalizeSubscriptionForMonth,
   sanitizeDisplayLabel,
   type BillingLedgerRecord,
+  type MonetizationConfig,
   type UserAnalyticsRecord,
 } from './monetization';
 
@@ -175,4 +178,54 @@ test('sanitizeDisplayLabel masks email addresses to protect PII', () => {
   assert.equal(sanitizeDisplayLabel('Anita Sharma', 'anita@example.com'), 'Anita Sharma');
   assert.equal(sanitizeDisplayLabel(null, 'citizen99@example.com'), 'cit***@example.com');
   assert.equal(sanitizeDisplayLabel('', ''), 'Citizen User');
+});
+
+test('admin can move a service strictly to CSC Partner, disable a service everywhere, and add custom future services', () => {
+  const customMatrixConfig: MonetizationConfig = {
+    ...DEFAULT_MONETIZATION_CONFIG,
+    planServices: [
+      ...DEFAULT_PLAN_SERVICES.map((svc) => {
+        if (svc.key === 'document_vault') {
+          return { ...svc, plans: ['csc_partner' as const] };
+        }
+        if (svc.key === 'live_voice') {
+          return { ...svc, plans: [] };
+        }
+        return svc;
+      }),
+      {
+        key: 'whatsapp_alerts',
+        name: 'WhatsApp Status Alerts',
+        description: 'Receive application reminders on WhatsApp.',
+        plans: ['plus', 'csc_partner'],
+        builtIn: false,
+      },
+    ],
+  };
+
+  const plusSub = { ...createDefaultSubscription(), planId: 'plus' as const };
+  const cscSub = { ...createDefaultSubscription(), planId: 'csc_partner' as const };
+  const freeSub = createDefaultSubscription();
+
+  // Moving document_vault to csc_partner blocks Plus and allows CSC Partner
+  const plusVault = canUseFeature('document_vault', plusSub, customMatrixConfig);
+  assert.equal(plusVault.allowed, false);
+  assert.equal(plusVault.requiredPlan, 'csc_partner');
+  assert.equal(canUseFeature('document_vault', cscSub, customMatrixConfig).allowed, true);
+
+  // Disabling live_voice (plans: []) blocks all tiers including CSC Partner
+  const disabledDecision = canUseFeature('live_voice', cscSub, customMatrixConfig);
+  assert.equal(disabledDecision.allowed, false);
+  assert.match(disabledDecision.reason || '', /disabled/i);
+
+  // Custom future service appears on assigned plan lists and enforces entitlement
+  const plusList = getServicesForPlan('plus', customMatrixConfig).map((s) => s.key);
+  const cscList = getServicesForPlan('csc_partner', customMatrixConfig).map((s) => s.key);
+  assert.equal(plusList.includes('whatsapp_alerts'), true);
+  assert.equal(plusList.includes('document_vault'), false);
+  assert.equal(plusList.includes('live_voice'), false);
+  assert.equal(cscList.includes('document_vault'), true);
+
+  assert.equal(canUseFeature('whatsapp_alerts', freeSub, customMatrixConfig).allowed, false);
+  assert.equal(canUseFeature('whatsapp_alerts', plusSub, customMatrixConfig).allowed, true);
 });

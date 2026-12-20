@@ -509,6 +509,9 @@ public class SchemeCatalogService {
             config.put("gateOfficialVerify", asBool(data.get("gateOfficialVerify"), true));
             config.put("gatePrintExport", asBool(data.get("gatePrintExport"), true));
             config.put("gateDocumentVault", asBool(data.get("gateDocumentVault"), true));
+            if (data.get("planServices") instanceof List<?> planServices) {
+              config.put("planServices", planServices);
+            }
             config.put("source", "firestore-db");
           }
         }

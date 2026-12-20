@@ -517,6 +517,12 @@ export default function App() {
 
   const handleDiscoverMissingScheme = useCallback(
     async (queryText: string, stateName?: string) => {
+      if (!handleCheckFeatureAccess('scheme_discovery')) {
+        const decision = canUseFeature('scheme_discovery', subscription, monetizationConfig);
+        throw new Error(
+          decision.reason || 'Live AI scheme search is not enabled on your current plan.'
+        );
+      }
       const result = await discoverAndSyncSchemeFromSearch(queryText, stateName);
       const discovered = result.scheme;
       setSchemes((prev) => [discovered, ...prev.filter((s) => s.id !== discovered.id)]);
@@ -527,7 +533,7 @@ export default function App() {
       });
       return result;
     },
-    []
+    [handleCheckFeatureAccess, subscription, monetizationConfig]
   );
 
   const handleUpdateFieldValue = useCallback(
@@ -762,26 +768,31 @@ export default function App() {
         />
       )}
 
-      {currentView === 'document' && (
-        <DocumentConfirmationView
-          language={language}
-          activeScheme={activeScheme}
-          uploadedDoc={activeDoc}
-          savedDocs={savedDocs}
-          vaultLoading={vaultLoading}
-          isPaidSubscriber={isPaidPlan(subscription)}
-          isSignedIn={Boolean(authUser?.emailVerified)}
-          onSetDoc={handleSetDoc}
-          onUpdateFieldValue={handleUpdateFieldValue}
-          onToggleConfirmed={handleToggleConfirmed}
-          onSaveDocToVault={handleSaveDocToVault}
-          onLoadDocFromVault={handleLoadDocFromVault}
-          onDeleteVaultDoc={handleDeleteVaultDoc}
-          onNavigate={navigate}
-          onCheckFeatureAccess={handleCheckFeatureAccess}
-          onRecordUsage={handleRecordUsage}
-        />
-      )}
+      {currentView === 'document' && (() => {
+        const vaultDecision = canUseFeature('document_vault', subscription, monetizationConfig);
+        return (
+          <DocumentConfirmationView
+            language={language}
+            activeScheme={activeScheme}
+            uploadedDoc={activeDoc}
+            savedDocs={savedDocs}
+            vaultLoading={vaultLoading}
+            isPaidSubscriber={isPaidPlan(subscription)}
+            canUseVault={vaultDecision.allowed}
+            vaultRequiredPlan={vaultDecision.requiredPlan}
+            isSignedIn={Boolean(authUser?.emailVerified)}
+            onSetDoc={handleSetDoc}
+            onUpdateFieldValue={handleUpdateFieldValue}
+            onToggleConfirmed={handleToggleConfirmed}
+            onSaveDocToVault={handleSaveDocToVault}
+            onLoadDocFromVault={handleLoadDocFromVault}
+            onDeleteVaultDoc={handleDeleteVaultDoc}
+            onNavigate={navigate}
+            onCheckFeatureAccess={handleCheckFeatureAccess}
+            onRecordUsage={handleRecordUsage}
+          />
+        );
+      })()}
 
       {currentView === 'report' && (
         <ReadinessReportView
@@ -796,20 +807,27 @@ export default function App() {
         />
       )}
 
-      {currentView === 'voice' && (
-        <VoiceAssistantView
-          language={language}
-          activeScheme={activeScheme}
-          evaluatedChecklist={evaluatedChecklist}
-          voiceQueriesUsed={subscription.voiceQueriesUsed}
-          freeVoiceQueryLimit={monetizationConfig.freeVoiceQueryLimit}
-          isPaidSubscriber={isPaidPlan(subscription)}
-          gateLiveVoice={monetizationConfig.gateLiveVoice}
-          onNavigate={navigate}
-          onCheckFeatureAccess={handleCheckFeatureAccess}
-          onRecordUsage={handleRecordUsage}
-        />
-      )}
+      {currentView === 'voice' && (() => {
+        const liveDecision = canUseFeature('live_voice', subscription, monetizationConfig);
+        const voiceDecision = canUseFeature('voice_query', subscription, monetizationConfig);
+        return (
+          <VoiceAssistantView
+            language={language}
+            activeScheme={activeScheme}
+            evaluatedChecklist={evaluatedChecklist}
+            voiceQueriesUsed={subscription.voiceQueriesUsed}
+            freeVoiceQueryLimit={monetizationConfig.freeVoiceQueryLimit}
+            isPaidSubscriber={isPaidPlan(subscription)}
+            gateLiveVoice={monetizationConfig.gateLiveVoice}
+            canUseLiveVoice={liveDecision.allowed}
+            canUseUnlimitedVoice={voiceDecision.allowed && voiceDecision.remaining === null}
+            liveVoiceRequiredPlan={liveDecision.requiredPlan}
+            onNavigate={navigate}
+            onCheckFeatureAccess={handleCheckFeatureAccess}
+            onRecordUsage={handleRecordUsage}
+          />
+        );
+      })()}
 
       {currentView === 'workspace' && (
         <PreparationWorkspaceView

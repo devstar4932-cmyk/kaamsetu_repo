@@ -24,6 +24,9 @@ interface VoiceAssistantViewProps {
   freeVoiceQueryLimit: number;
   isPaidSubscriber: boolean;
   gateLiveVoice: boolean;
+  canUseLiveVoice?: boolean;
+  canUseUnlimitedVoice?: boolean;
+  liveVoiceRequiredPlan?: 'plus' | 'csc_partner';
   onNavigate: (view: AppView) => void;
   onCheckFeatureAccess: (feature: GatedFeature) => boolean;
   onRecordUsage: (feature: 'voice_query') => void;
@@ -50,6 +53,9 @@ export function VoiceAssistantView({
   freeVoiceQueryLimit,
   isPaidSubscriber,
   gateLiveVoice,
+  canUseLiveVoice,
+  canUseUnlimitedVoice,
+  liveVoiceRequiredPlan,
   onNavigate,
   onCheckFeatureAccess,
   onRecordUsage,
@@ -59,7 +65,10 @@ export function VoiceAssistantView({
   const p = getPageStrings(language);
   const langOpt = getLanguageOption(language);
   const remainingFreeVoice = Math.max(0, freeVoiceQueryLimit - voiceQueriesUsed);
-  const liveVoiceLocked = gateLiveVoice && !isPaidSubscriber;
+  const liveVoiceLocked =
+    canUseLiveVoice !== undefined ? !canUseLiveVoice : gateLiveVoice && !isPaidSubscriber;
+  const hasUnlimitedVoice = canUseUnlimitedVoice ?? isPaidSubscriber;
+  const liveVoicePlanLabel = liveVoiceRequiredPlan === 'csc_partner' ? 'CSC Partner' : 'Plus';
 
   const [voiceMode, setVoiceMode] = useState<'record' | 'live'>('record');
   const [liveConnecting, setLiveConnecting] = useState(false);
@@ -457,13 +466,13 @@ export function VoiceAssistantView({
             <span>{p.voiceLiveVoice}</span>
             {liveVoiceLocked && (
               <span
-                className={`ml-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                className={`ml-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-[6px] ${
                   voiceMode === 'live'
                     ? 'bg-white/20 text-on-primary'
                     : 'bg-warning-container text-on-warning-container'
                 }`}
               >
-                Plus
+                {liveVoicePlanLabel}
               </span>
             )}
           </button>
@@ -471,14 +480,14 @@ export function VoiceAssistantView({
 
         {/* Clear free quota status so citizens always see their included free voice questions */}
         <div className="w-full flex items-center justify-center">
-          {isPaidSubscriber ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-success-container text-on-success-container text-[11px] font-semibold">
+          {hasUnlimitedVoice ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[8px] bg-success-container text-on-success-container text-[11px] font-semibold">
               {isHi
-                ? 'असीमित वॉइस और लाइव कॉल सहायता · Plus सक्रिय'
-                : 'Unlimited voice & live call help · Plus active'}
+                ? 'असीमित वॉइस सहायता सक्रिय'
+                : 'Unlimited voice & chat help active'}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-low border border-outline-variant text-on-surface-variant text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[8px] bg-surface-low border border-outline-variant text-on-surface-variant text-[11px] font-semibold">
               {isHi
                 ? `मुफ़्त प्लान: इस महीने ${remainingFreeVoice} / ${freeVoiceQueryLimit} वॉइस प्रश्न शेष (रिकॉर्ड करके पूछें)`
                 : `Free plan: ${remainingFreeVoice} of ${freeVoiceQueryLimit} voice & chat questions left (Record & Ask)`}
@@ -490,8 +499,8 @@ export function VoiceAssistantView({
           <div className="w-full bg-warning-container/60 border border-warning/60 rounded-[14px] p-3.5 text-left flex flex-col gap-2">
             <p className="text-xs font-medium text-on-warning-container leading-relaxed">
               {isHi
-                ? `हैंड्स-फ़्री लाइव वॉइस कॉल KaamSetu Plus की सुविधा है। आपके पास अभी भी "${p.voiceRecordAsk}" में ${remainingFreeVoice} मुफ़्त वॉइस प्रश्न शेष हैं!`
-                : `Hands-free Live Voice streaming is a KaamSetu Plus feature. You still have ${remainingFreeVoice} of ${freeVoiceQueryLimit} free voice & chat questions left in "${p.voiceRecordAsk}"!`}
+                ? `हैंड्स-फ़्री लाइव वॉइस कॉल ${liveVoicePlanLabel} की सुविधा है। आपके पास अभी भी "${p.voiceRecordAsk}" में ${remainingFreeVoice} मुफ़्त वॉइस प्रश्न शेष हैं!`
+                : `Hands-free Live Voice streaming requires ${liveVoicePlanLabel}. You still have ${remainingFreeVoice} of ${freeVoiceQueryLimit} free voice & chat questions left in "${p.voiceRecordAsk}"!`}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -506,7 +515,7 @@ export function VoiceAssistantView({
                 onClick={() => onCheckFeatureAccess('live_voice')}
                 className="px-3 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-on-surface text-[11px] font-semibold hover:bg-surface-low cursor-pointer"
               >
-                {isHi ? 'Plus प्लान देखें' : 'Upgrade to Plus'}
+                {isHi ? `${liveVoicePlanLabel} प्लान देखें` : `Upgrade to ${liveVoicePlanLabel}`}
               </button>
             </div>
           </div>

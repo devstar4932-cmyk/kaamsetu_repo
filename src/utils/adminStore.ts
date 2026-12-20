@@ -11,6 +11,7 @@ import {
   createDefaultSubscription,
   getCurrentUsageMonth,
   getPlanPriceInr,
+  normalizePlanServices,
   normalizeSubscriptionForMonth,
   sanitizeDisplayLabel,
   type BillingCycle,
@@ -54,6 +55,13 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
     if (!snap.exists()) return DEFAULT_MONETIZATION_CONFIG;
     const d = snap.data();
     const updatedAt = d.updatedAt?.toDate ? d.updatedAt.toDate() : null;
+    const legacyGates = {
+      gateDocumentScan: typeof d.gateDocumentScan === 'boolean' ? d.gateDocumentScan : true,
+      gateLiveVoice: typeof d.gateLiveVoice === 'boolean' ? d.gateLiveVoice : true,
+      gateOfficialVerify: typeof d.gateOfficialVerify === 'boolean' ? d.gateOfficialVerify : true,
+      gatePrintExport: typeof d.gatePrintExport === 'boolean' ? d.gatePrintExport : true,
+      gateDocumentVault: typeof d.gateDocumentVault === 'boolean' ? d.gateDocumentVault : true,
+    };
     return {
       plusPriceInr: Number.isFinite(Number(d.plusPriceInr)) ? Number(d.plusPriceInr) : 49,
       plusYearlyInr: Number.isFinite(Number(d.plusYearlyInr)) ? Number(d.plusYearlyInr) : 399,
@@ -61,11 +69,8 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
       cscYearlyInr: Number.isFinite(Number(d.cscYearlyInr)) ? Number(d.cscYearlyInr) : 2499,
       freeDocScanLimit: Number.isFinite(Number(d.freeDocScanLimit)) ? Number(d.freeDocScanLimit) : 1,
       freeVoiceQueryLimit: Number.isFinite(Number(d.freeVoiceQueryLimit)) ? Number(d.freeVoiceQueryLimit) : 5,
-      gateDocumentScan: typeof d.gateDocumentScan === 'boolean' ? d.gateDocumentScan : true,
-      gateLiveVoice: typeof d.gateLiveVoice === 'boolean' ? d.gateLiveVoice : true,
-      gateOfficialVerify: typeof d.gateOfficialVerify === 'boolean' ? d.gateOfficialVerify : true,
-      gatePrintExport: typeof d.gatePrintExport === 'boolean' ? d.gatePrintExport : true,
-      gateDocumentVault: typeof d.gateDocumentVault === 'boolean' ? d.gateDocumentVault : true,
+      ...legacyGates,
+      planServices: normalizePlanServices(d.planServices, legacyGates),
       updatedAtLabel: updatedAt
         ? updatedAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
         : undefined,

@@ -11,26 +11,67 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
 /**
  * Zero-Token 256-dim Local Semantic Vector DB for KaamSetu schemes.
  *
- * Eliminates Gemini API calls for routine semantic scheme searches, duplicate checks,
- * and factual Q&A (documents, eligibility, benefits, official portals), and provides
- * compact ~90-token RAG chunks when Gemini reasoning or regional-language replies are needed.
+ * Eliminates Gemini API calls for routine factual Q&A and topic lookups while applying
+ * strict State/UT and demographic filtering, and routes personal profile / eligibility
+ * recommendation queries to grounded Gemini RAG with state-filtered compact context.
  */
 @Service
 public class SchemeVectorService {
 
   private static final int DIMS = 256;
 
+  private record StateAlias(Pattern pattern, String code) {}
+
+  private static final List<StateAlias> STATE_ALIASES = List.of(
+      new StateAlias(Pattern.compile("\\b(andaman|nicobar|port blair)\\b", Pattern.CASE_INSENSITIVE), "an"),
+      new StateAlias(Pattern.compile("\\b(andhra pradesh|vijayawada|visakhapatnam|amaravati|tirupati)\\b", Pattern.CASE_INSENSITIVE), "ap"),
+      new StateAlias(Pattern.compile("\\b(arunachal pradesh|itanagar)\\b", Pattern.CASE_INSENSITIVE), "ar"),
+      new StateAlias(Pattern.compile("\\b(assam|guwahati|dispur)\\b", Pattern.CASE_INSENSITIVE), "as"),
+      new StateAlias(Pattern.compile("\\b(bihar|patna|gaya|muzaffarpur|bhagalpur)\\b", Pattern.CASE_INSENSITIVE), "br"),
+      new StateAlias(Pattern.compile("\\b(chandigarh)\\b", Pattern.CASE_INSENSITIVE), "ch"),
+      new StateAlias(Pattern.compile("\\b(chhattisgarh|raipur|bilaspur)\\b", Pattern.CASE_INSENSITIVE), "cg"),
+      new StateAlias(Pattern.compile("\\b(dadra|nagar haveli|daman|diu)\\b", Pattern.CASE_INSENSITIVE), "dn"),
+      new StateAlias(Pattern.compile("\\b(delhi|new delhi)\\b", Pattern.CASE_INSENSITIVE), "dl"),
+      new StateAlias(Pattern.compile("\\b(goa|panaji|margao)\\b", Pattern.CASE_INSENSITIVE), "ga"),
+      new StateAlias(Pattern.compile("\\b(gujarat|ahmedabad|surat|vadodara|rajkot|gandhinagar)\\b", Pattern.CASE_INSENSITIVE), "gj"),
+      new StateAlias(Pattern.compile("\\b(haryana|gurugram|gurgaon|faridabad|panipat|hisar)\\b", Pattern.CASE_INSENSITIVE), "hr"),
+      new StateAlias(Pattern.compile("\\b(himachal pradesh|shimla|kangra|mandi)\\b", Pattern.CASE_INSENSITIVE), "hp"),
+      new StateAlias(Pattern.compile("\\b(jammu|kashmir|srinagar)\\b", Pattern.CASE_INSENSITIVE), "jk"),
+      new StateAlias(Pattern.compile("\\b(jharkhand|ranchi|jamshedpur|dhanbad|bokaro|deoghar|hazaribagh)\\b", Pattern.CASE_INSENSITIVE), "jh"),
+      new StateAlias(Pattern.compile("\\b(karnataka|bengaluru|bangalore|mysuru|mysore|hubballi|mangaluru)\\b", Pattern.CASE_INSENSITIVE), "ka"),
+      new StateAlias(Pattern.compile("\\b(kerala|thiruvananthapuram|kochi|kozhikode)\\b", Pattern.CASE_INSENSITIVE), "kl"),
+      new StateAlias(Pattern.compile("\\b(ladakh|leh|kargil)\\b", Pattern.CASE_INSENSITIVE), "la"),
+      new StateAlias(Pattern.compile("\\b(lakshadweep|kavaratti)\\b", Pattern.CASE_INSENSITIVE), "ld"),
+      new StateAlias(Pattern.compile("\\b(madhya pradesh|bhopal|indore|gwalior|jabalpur|ujjain)\\b", Pattern.CASE_INSENSITIVE), "mp"),
+      new StateAlias(Pattern.compile("\\b(maharashtra|mumbai|pune|nagpur|nashik|thane|aurangabad)\\b", Pattern.CASE_INSENSITIVE), "mh"),
+      new StateAlias(Pattern.compile("\\b(manipur|imphal)\\b", Pattern.CASE_INSENSITIVE), "mn"),
+      new StateAlias(Pattern.compile("\\b(meghalaya|shillong)\\b", Pattern.CASE_INSENSITIVE), "ml"),
+      new StateAlias(Pattern.compile("\\b(mizoram|aizawl)\\b", Pattern.CASE_INSENSITIVE), "mz"),
+      new StateAlias(Pattern.compile("\\b(nagaland|kohima|dimapur)\\b", Pattern.CASE_INSENSITIVE), "nl"),
+      new StateAlias(Pattern.compile("\\b(odisha|orissa|bhubaneswar|cuttack|rourkela)\\b", Pattern.CASE_INSENSITIVE), "od"),
+      new StateAlias(Pattern.compile("\\b(puducherry|pondicherry|karaikal)\\b", Pattern.CASE_INSENSITIVE), "py"),
+      new StateAlias(Pattern.compile("\\b(punjab|ludhiana|amritsar|jalandhar|patiala)\\b", Pattern.CASE_INSENSITIVE), "pb"),
+      new StateAlias(Pattern.compile("\\b(rajasthan|jaipur|jodhpur|udaipur|kota)\\b", Pattern.CASE_INSENSITIVE), "rj"),
+      new StateAlias(Pattern.compile("\\b(sikkim|gangtok)\\b", Pattern.CASE_INSENSITIVE), "sk"),
+      new StateAlias(Pattern.compile("\\b(tamil nadu|chennai|coimbatore|madurai|trichy)\\b", Pattern.CASE_INSENSITIVE), "tn"),
+      new StateAlias(Pattern.compile("\\b(telangana|hyderabad|warangal|karimnagar)\\b", Pattern.CASE_INSENSITIVE), "ts"),
+      new StateAlias(Pattern.compile("\\b(tripura|agartala)\\b", Pattern.CASE_INSENSITIVE), "tr"),
+      new StateAlias(Pattern.compile("\\b(uttar pradesh|lucknow|kanpur|varanasi|noida|prayagraj|agra|meerut)\\b", Pattern.CASE_INSENSITIVE), "up"),
+      new StateAlias(Pattern.compile("\\b(uttarakhand|dehradun|haridwar|haldwani)\\b", Pattern.CASE_INSENSITIVE), "uk"),
+      new StateAlias(Pattern.compile("\\b(west bengal|kolkata|howrah|siliguri|durgapur)\\b", Pattern.CASE_INSENSITIVE), "wb"));
+
   private static final Set<String> STOP_WORDS = Set.of(
       "the", "is", "are", "for", "and", "with", "that", "this", "from", "what", "which",
       "how", "can", "does", "need", "have", "want", "get", "about", "scheme", "schemes",
       "yojana", "govt", "government", "india", "indian", "please", "tell", "give", "show",
-      "me", "my", "do", "to", "in", "of", "on", "a", "an", "i", "be");
+      "me", "my", "do", "to", "in", "of", "on", "a", "an", "i", "be", "am", "now", "completed");
 
   private static final Map<String, List<String>> SYNONYMS = Map.ofEntries(
       Map.entry("farmer", List.of("kisan", "krishi", "agriculture", "crop", "farm", "land")),
@@ -45,8 +86,17 @@ public class SchemeVectorService {
       Map.entry("ayushman", List.of("health", "hospital", "medical", "insurance", "pmjay")),
       Map.entry("student", List.of("education", "scholarship", "college", "school", "vidya")),
       Map.entry("education", List.of("student", "scholarship", "college", "school", "vidya")),
+      Map.entry("graduate", List.of("employment", "skill", "kaushal", "internship", "apprentice", "startup", "credit", "education")),
+      Map.entry("graduation", List.of("employment", "skill", "kaushal", "internship", "apprentice", "startup", "credit", "education")),
+      Map.entry("btech", List.of("employment", "skill", "kaushal", "internship", "apprentice", "startup", "engineering", "training")),
+      Map.entry("engineering", List.of("employment", "skill", "kaushal", "internship", "apprentice", "startup", "btech", "training")),
+      Map.entry("degree", List.of("employment", "skill", "internship", "scholarship", "education")),
+      Map.entry("diploma", List.of("employment", "skill", "kaushal", "apprentice", "training", "vishwakarma")),
+      Map.entry("youth", List.of("employment", "skill", "internship", "startup", "education", "mudra")),
+      Map.entry("unemployed", List.of("employment", "rozgar", "skill", "internship", "startup", "mudra", "training")),
+      Map.entry("startup", List.of("mudra", "credit", "loan", "business", "employment", "entrepreneur")),
       Map.entry("loan", List.of("mudra", "credit", "business", "svanidhi", "employment")),
-      Map.entry("job", List.of("employment", "rozgar", "mgnrega", "work", "skill")),
+      Map.entry("job", List.of("employment", "rozgar", "mgnrega", "work", "skill", "internship")),
       Map.entry("pension", List.of("vridha", "elderly", "senior", "old", "widow", "atal")),
       Map.entry("solar", List.of("surya", "rooftop", "electricity", "bijli")),
       Map.entry("gas", List.of("ujjwala", "lpg", "cylinder", "cooking")));
@@ -66,8 +116,36 @@ public class SchemeVectorService {
   private static final Pattern ASKS_DISCOVERY = Pattern.compile(
       "\\b(which scheme|what scheme|schemes for|recommend|find scheme|available for|list schemes)\\b",
       Pattern.CASE_INSENSITIVE);
-  private static final Pattern COMPLEX_PERSONAL = Pattern.compile(
+  private static final Pattern COMPLEX_DISPUTE = Pattern.compile(
       "\\b(rejected|pending|installment stopped|joint khata|dispute|spelling mistake|deceased|complaint|status stuck)\\b",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern AGE_PATTERN_1 = Pattern.compile(
+      "\\b(\\d{1,2})\\s*(?:years?\\s*old|yrs?\\s*old|yr\\s*old)\\b",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern AGE_PATTERN_2 = Pattern.compile(
+      "\\b(?:age\\s*(?:is)?|aged)\\s*(\\d{1,2})\\b",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern PROFILE_INTRO = Pattern.compile(
+      "\\b(my\\s+name\\s+is|i\\s+am\\s+from|i'?m\\s+from|i\\s+live\\s+in|resident\\s+of|belong\\s+to|schemes?\\s+for\\s+me|eligible\\s+for\\s+which)\\b",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern PROFILE_EDUCATION = Pattern.compile(
+      "\\b(b\\.?tech|m\\.?tech|b\\.?e\\.?|b\\.?sc|b\\.?com|b\\.?a\\.?|bca|mca|mba|graduate|graduation|post\\s*graduate|diploma|iti|engineering|10th|12th|class\\s*10|class\\s*12|unemployed|fresher|job\\s*seeker|looking\\s+for\\s+(?:a\\s+)?job|internship|apprentice|startup|entrepreneur|self[- ]employed)\\b",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern ASKS_SENIOR = Pattern.compile(
+      "\\b(senior|elderly|old\\s+age|vridha|retired|pension)\\b", Pattern.CASE_INSENSITIVE);
+  private static final Pattern ASKS_FEMALE = Pattern.compile(
+      "\\b(woman|women|female|girl|lady|ladies|mahila|widow|mother|daughter|wife|pregnant|maternity|sister)\\b",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern ASKS_MALE = Pattern.compile(
+      "\\b(male|man|boy|son|husband|mr\\.?)\\b", Pattern.CASE_INSENSITIVE);
+  private static final Pattern WOMEN_ONLY_SCHEME = Pattern.compile(
+      "\\b(women|woman|girl|girls|mahila|mother|mothers|widow|widows|daughter|daughters|ladli|ladki|maiya|magalir|behna|beti|stree|kanya|maternity|homemaker|homemakers|lakshmir|subhadra|orunodoi|aama|shagun|unemployed\\s+mothers)\\b",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern SENIOR_ONLY_SCHEME = Pattern.compile(
+      "\\b(senior\\s+citizen|senior\\s+citizens|elderly|old\\s+age|vridha|retired)\\b",
+      Pattern.CASE_INSENSITIVE);
+  private static final Pattern CHILDHOOD_ONLY_SCHEME = Pattern.compile(
+      "\\b(newborn|at\\s+birth|institutional\\s+girl\\s+child|class\\s+1\\s*,?\\s*class\\s+9|girl\\s+children\\s+born)\\b",
       Pattern.CASE_INSENSITIVE);
 
   public record VectorEntry(
@@ -140,12 +218,87 @@ public class SchemeVectorService {
     return false;
   }
 
+  public static String detectMentionedStateCode(String text) {
+    if (text == null || text.isBlank()) return null;
+    for (StateAlias alias : STATE_ALIASES) {
+      if (alias.pattern().matcher(text).find()) {
+        return alias.code();
+      }
+    }
+    return null;
+  }
+
+  public static Integer extractAgeFromQuery(String qLower) {
+    if (qLower == null) return null;
+    Matcher m1 = AGE_PATTERN_1.matcher(qLower);
+    if (m1.find()) return Integer.parseInt(m1.group(1));
+    Matcher m2 = AGE_PATTERN_2.matcher(qLower);
+    if (m2.find()) return Integer.parseInt(m2.group(1));
+    return null;
+  }
+
+  public static boolean isPersonalProfileQuery(String qLower) {
+    if (qLower == null || qLower.isBlank()) return false;
+    if (extractAgeFromQuery(qLower) != null) return true;
+    return PROFILE_INTRO.matcher(qLower).find() || PROFILE_EDUCATION.matcher(qLower).find();
+  }
+
+  private static String schemeProfileBlob(Map<String, Object> s) {
+    return (asString(s.get("name")) + " " + asString(s.get("shortName")) + " "
+        + asString(s.get("summary")) + " " + asString(s.get("benefitLine"))).toLowerCase(Locale.ROOT);
+  }
+
   public List<SearchHit> search(String query, int topK) {
     if (query == null || query.isBlank()) return List.of();
+    String qLower = query.toLowerCase(Locale.ROOT);
+    String mentionedState = detectMentionedStateCode(qLower);
+    Integer mentionedAge = extractAgeFromQuery(qLower);
+    boolean asksSenior = ASKS_SENIOR.matcher(qLower).find();
+    boolean asksFemale = ASKS_FEMALE.matcher(qLower).find();
+    boolean asksMale = ASKS_MALE.matcher(qLower).find();
+    boolean personalProfile = isPersonalProfileQuery(qLower);
+
     double[] qVec = embedLocal256(query);
     List<SearchHit> hits = new ArrayList<>();
     for (VectorEntry entry : index.values()) {
+      Map<String, Object> s = entry.scheme();
+      String level = asString(s.get("level")).toLowerCase(Locale.ROOT);
+      String stateCode = asString(s.get("stateCode")).toLowerCase(Locale.ROOT);
+      boolean isCentral = "central".equals(level) || "all".equals(stateCode);
+
+      if (mentionedState != null && !isCentral && !mentionedState.equals(stateCode)) {
+        continue;
+      }
+
+      String blob = schemeProfileBlob(s);
+      if (mentionedAge != null) {
+        if (mentionedAge < 50 && !asksSenior && SENIOR_ONLY_SCHEME.matcher(blob).find()) continue;
+        if (mentionedAge >= 14 && CHILDHOOD_ONLY_SCHEME.matcher(blob).find()) continue;
+      }
+      boolean womenOnly = WOMEN_ONLY_SCHEME.matcher(blob).find();
+      if (asksMale && !asksFemale && womenOnly) {
+        continue;
+      }
+
       double score = dotCosine(qVec, entry.vector());
+      if (mentionedState != null && mentionedState.equals(stateCode)) {
+        score += 0.12;
+      } else if (mentionedState == null && isCentral) {
+        score += 0.10;
+      }
+
+      String qNorm = qLower.replaceAll("[-_]+", " ");
+      String shortNorm = asString(s.get("shortName")).toLowerCase(Locale.ROOT).replaceAll("[-_]+", " ");
+      String nameNorm = asString(s.get("name")).toLowerCase(Locale.ROOT).replaceAll("[-_]+", " ");
+      if ((shortNorm.length() >= 4 && qNorm.contains(shortNorm))
+          || (nameNorm.length() >= 4 && qNorm.contains(nameNorm))) {
+        score += 0.45;
+      }
+
+      if (personalProfile && !asksFemale && womenOnly) {
+        score -= 0.25;
+      }
+
       if (score > 0.05) {
         hits.add(new SearchHit(entry, score));
       }
@@ -157,11 +310,15 @@ public class SchemeVectorService {
   public Map<String, Object> resolveQuestion(
       String question, String languageName, String activeSchemeName) {
     String safeQ = PrivacyGuard.redactPii(question == null ? "" : question.trim());
+    String qLower = safeQ.toLowerCase(Locale.ROOT);
     boolean isEnglish = languageName == null
         || languageName.isBlank()
         || languageName.toLowerCase(Locale.ROOT).startsWith("en");
 
-    List<SearchHit> hits = search(safeQ, 3);
+    String mentionedState = detectMentionedStateCode(qLower);
+    boolean personalProfile = isPersonalProfileQuery(qLower);
+    List<SearchHit> hits = search(safeQ, personalProfile ? 4 : 3);
+
     VectorEntry activeEntry = null;
     if (activeSchemeName != null && !activeSchemeName.isBlank()) {
       String target = activeSchemeName.toLowerCase(Locale.ROOT);
@@ -175,12 +332,20 @@ public class SchemeVectorService {
       }
     }
 
-    VectorEntry targetEntry = (!hits.isEmpty() && hits.get(0).score() >= 0.32)
-        ? hits.get(0).entry()
-        : (activeEntry != null ? activeEntry : (!hits.isEmpty() ? hits.get(0).entry() : null));
+    String qNorm = qLower.replaceAll("[-_]+", " ");
+    boolean activeMentioned = activeEntry != null && (
+        qNorm.contains(asString(activeEntry.scheme().get("shortName")).toLowerCase(Locale.ROOT).replaceAll("[-_]+", " "))
+            || qNorm.contains(asString(activeEntry.scheme().get("name")).toLowerCase(Locale.ROOT).replaceAll("[-_]+", " ")));
+
+    VectorEntry targetEntry = activeMentioned
+        ? activeEntry
+        : (!hits.isEmpty() && hits.get(0).score() >= 0.38)
+            ? hits.get(0).entry()
+            : (activeEntry != null ? activeEntry : (!hits.isEmpty() ? hits.get(0).entry() : null));
 
     StringBuilder compactCtx = new StringBuilder();
-    for (int i = 0; i < Math.min(2, hits.size()); i++) {
+    int ctxLimit = personalProfile ? 4 : 2;
+    for (int i = 0; i < Math.min(ctxLimit, hits.size()); i++) {
       if (i > 0) compactCtx.append("\n");
       compactCtx.append(hits.get(i).entry().compactChunk());
     }
@@ -190,10 +355,16 @@ public class SchemeVectorService {
 
     Map<String, Object> out = new HashMap<>();
     out.put("answeredDirectly", false);
+    out.put("mentionedStateCode", mentionedState);
     out.put("compactContext", compactCtx.toString());
 
-    if (isEnglish && !COMPLEX_PERSONAL.matcher(safeQ).find()) {
-      if (ASKS_DISCOVERY.matcher(safeQ).find() && !hits.isEmpty() && hits.get(0).score() >= 0.22) {
+    boolean asksDiscovery = ASKS_DISCOVERY.matcher(safeQ).find();
+    double topScore = hits.isEmpty() ? 0.0 : hits.get(0).score();
+    out.put("needsGroundedSearch", personalProfile || (asksDiscovery && topScore < 0.35));
+
+    boolean isComplex = personalProfile || COMPLEX_DISPUTE.matcher(safeQ).find();
+    if (isEnglish && !isComplex) {
+      if (asksDiscovery && !hits.isEmpty() && hits.get(0).score() >= 0.22) {
         List<String> lines = new ArrayList<>();
         for (int i = 0; i < Math.min(3, hits.size()); i++) {
           Map<String, Object> s = hits.get(i).entry().scheme();
@@ -204,6 +375,7 @@ public class SchemeVectorService {
         directHits.incrementAndGet();
         tokensSaved.addAndGet(450);
         out.put("answeredDirectly", true);
+        out.put("needsGroundedSearch", false);
         out.put("answer", "Based on our Firestore Vector DB, top matching schemes are: "
             + String.join(" | ", lines)
             + ". KaamSetu is an independent preparation aid; verify final eligibility on the official .gov.in portal.");
@@ -246,6 +418,7 @@ public class SchemeVectorService {
           directHits.incrementAndGet();
           tokensSaved.addAndGet(420);
           out.put("answeredDirectly", true);
+          out.put("needsGroundedSearch", false);
           out.put("answer", answer);
           out.put("followUps", List.of(
               "What documents do I need for " + shortName + "?",

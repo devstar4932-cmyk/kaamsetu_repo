@@ -34,6 +34,8 @@ interface DocumentConfirmationViewProps {
   savedDocs: SavedDocumentRecord[];
   vaultLoading: boolean;
   isPaidSubscriber: boolean;
+  canUseVault?: boolean;
+  vaultRequiredPlan?: 'plus' | 'csc_partner';
   isSignedIn: boolean;
   onSetDoc: (doc: UploadedDocumentState | null) => void;
   onUpdateFieldValue: (fieldId: string, value: string) => void;
@@ -53,6 +55,8 @@ export function DocumentConfirmationView({
   savedDocs,
   vaultLoading,
   isPaidSubscriber,
+  canUseVault,
+  vaultRequiredPlan,
   isSignedIn,
   onSetDoc,
   onUpdateFieldValue,
@@ -64,6 +68,9 @@ export function DocumentConfirmationView({
   onCheckFeatureAccess,
   onRecordUsage,
 }: DocumentConfirmationViewProps) {
+  const hasVaultAccess = canUseVault ?? isPaidSubscriber;
+  const requiredVaultLabel =
+    vaultRequiredPlan === 'csc_partner' ? 'CSC Partner' : 'Plus';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
@@ -405,16 +412,16 @@ export function DocumentConfirmationView({
                 </p>
               </div>
             </div>
-            {!isPaidSubscriber && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[10px] font-semibold shrink-0">
+            {!hasVaultAccess && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-warning-container text-on-warning-container text-[10px] font-semibold shrink-0">
                 <Lock className="w-3 h-3" aria-hidden="true" />
-                <span>Plus</span>
+                <span>{requiredVaultLabel}</span>
               </span>
             )}
           </div>
 
           {uploadedDoc && (
-            isPaidSubscriber ? (
+            hasVaultAccess ? (
               <form onSubmit={handleSaveVaultSubmit} className="flex flex-col gap-2.5 bg-surface-low border border-outline-variant rounded-[12px] p-3">
                 <label className="flex flex-col gap-1 text-[11px] font-semibold text-on-surface">
                   <span>{isHi ? 'दस्तावेज़ का नाम' : 'Document label'}</span>
@@ -472,7 +479,11 @@ export function DocumentConfirmationView({
                   className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
                 >
                   <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isHi ? 'डॉक्यूमेंट वॉल्ट अनलॉक करें (प्लस)' : 'Save to Document Vault · Upgrade to Plus'}</span>
+                  <span>
+                    {isHi
+                      ? `डॉक्यूमेंट वॉल्ट अनलॉक करें (${requiredVaultLabel})`
+                      : `Save to Document Vault · Upgrade to ${requiredVaultLabel}`}
+                  </span>
                 </button>
               </div>
             )
@@ -514,7 +525,7 @@ export function DocumentConfirmationView({
                 </div>
               ) : savedDocs.length === 0 ? (
                 <p className="text-xs text-on-surface-variant py-1">
-                  {isPaidSubscriber
+                  {hasVaultAccess
                     ? isHi
                       ? 'अभी कोई दस्तावेज़ सेव नहीं है। ऊपर से अपना सत्यापित कागज़ सेव करें।'
                       : 'No documents saved yet. Save a verified paper above to reuse it later.'

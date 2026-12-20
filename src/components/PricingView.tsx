@@ -15,6 +15,7 @@ import type { AppView } from '../types';
 import { formatStr, getPricingStrings } from '../data/pricingTranslations';
 import {
   getPlanPriceInr,
+  getServicesForPlan,
   isPaidPlan,
   type BillingCycle,
   type MonetizationConfig,
@@ -91,6 +92,11 @@ export function PricingView({
   const plusPrice = getPlanPriceInr('plus', cycle, config);
   const cscPrice = getPlanPriceInr('csc_partner', cycle, config);
   const cycleLabel = cycle === 'yearly' ? s.perYear : s.perMonth;
+  const freeServices = getServicesForPlan('free', config);
+  const plusServices = getServicesForPlan('plus', config);
+  const cscServices = getServicesForPlan('csc_partner', config);
+  const hasUnlimitedVoiceOnFree = freeServices.some((svc) => svc.key === 'voice_query');
+  const hasUnlimitedScanOnFree = freeServices.some((svc) => svc.key === 'document_scan');
 
   const openCheckout = (plan: 'plus' | 'csc_partner') => {
     setErrorMsg(null);
@@ -379,20 +385,28 @@ export function PricingView({
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
                 <span>{s.freeFeat2}</span>
               </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">
-                  {config.gateDocumentScan
-                    ? formatStr(s.freeFeat3GatedTpl, { limit: config.freeDocScanLimit })
-                    : s.freeFeat3Included}
-                </span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">
-                  {formatStr(s.freeFeat4Tpl, { limit: config.freeVoiceQueryLimit })}
-                </span>
-              </li>
+              {!hasUnlimitedScanOnFree && config.freeDocScanLimit > 0 && (
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    {formatStr(s.freeFeat3GatedTpl, { limit: config.freeDocScanLimit })}
+                  </span>
+                </li>
+              )}
+              {!hasUnlimitedVoiceOnFree && config.freeVoiceQueryLimit > 0 && (
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    {formatStr(s.freeFeat4Tpl, { limit: config.freeVoiceQueryLimit })}
+                  </span>
+                </li>
+              )}
+              {freeServices.map((svc) => (
+                <li key={svc.key} className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>{svc.name}</span>
+                </li>
+              ))}
             </ul>
           </div>
 
@@ -430,24 +444,14 @@ export function PricingView({
             <ul className="flex flex-col gap-2.5 text-sm text-on-surface pt-2 border-t border-outline-variant">
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{s.plusFeat1}</span>
+                <span>{s.freeFeat1}</span>
               </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{s.plusFeat2}</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{s.plusFeat3}</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{s.plusFeat4}</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{s.plusFeat5}</span>
-              </li>
+              {plusServices.map((svc) => (
+                <li key={svc.key} className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>{svc.name}</span>
+                </li>
+              ))}
             </ul>
           </div>
 
@@ -490,20 +494,14 @@ export function PricingView({
             <ul className="flex flex-col gap-2.5 text-sm text-on-surface pt-2 border-t border-outline-variant">
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{s.cscFeat1}</span>
+                <span>{s.freeFeat1}</span>
               </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{s.cscFeat2}</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{s.cscFeat3}</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{s.cscFeat4}</span>
-              </li>
+              {cscServices.map((svc) => (
+                <li key={svc.key} className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>{svc.name}</span>
+                </li>
+              ))}
             </ul>
           </div>
 

@@ -16,8 +16,10 @@ import {
   DEFAULT_MONETIZATION_CONFIG,
   OWNER_ADMIN_EMAIL,
   createDefaultSubscription,
+  deriveLegacyGatesFromServices,
   getCurrentUsageMonth,
   getPlanPriceInr,
+  normalizePlanServices,
   normalizeSubscriptionForMonth,
   type BillingCycle,
   type BillingLedgerRecord,
@@ -47,6 +49,13 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
     if (!snap.exists()) return DEFAULT_MONETIZATION_CONFIG;
     const d = snap.data();
     const updatedAt = d.updatedAt?.toDate ? d.updatedAt.toDate() : null;
+    const legacyGates = {
+      gateDocumentScan: typeof d.gateDocumentScan === 'boolean' ? d.gateDocumentScan : true,
+      gateLiveVoice: typeof d.gateLiveVoice === 'boolean' ? d.gateLiveVoice : true,
+      gateOfficialVerify: typeof d.gateOfficialVerify === 'boolean' ? d.gateOfficialVerify : true,
+      gatePrintExport: typeof d.gatePrintExport === 'boolean' ? d.gatePrintExport : true,
+      gateDocumentVault: typeof d.gateDocumentVault === 'boolean' ? d.gateDocumentVault : true,
+    };
     return {
       plusPriceInr: Number.isFinite(Number(d.plusPriceInr)) ? Number(d.plusPriceInr) : 49,
       plusYearlyInr: Number.isFinite(Number(d.plusYearlyInr)) ? Number(d.plusYearlyInr) : 399,
@@ -56,11 +65,8 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
       freeVoiceQueryLimit: Number.isFinite(Number(d.freeVoiceQueryLimit))
         ? Number(d.freeVoiceQueryLimit)
         : 5,
-      gateDocumentScan: typeof d.gateDocumentScan === 'boolean' ? d.gateDocumentScan : true,
-      gateLiveVoice: typeof d.gateLiveVoice === 'boolean' ? d.gateLiveVoice : true,
-      gateOfficialVerify: typeof d.gateOfficialVerify === 'boolean' ? d.gateOfficialVerify : true,
-      gatePrintExport: typeof d.gatePrintExport === 'boolean' ? d.gatePrintExport : true,
-      gateDocumentVault: typeof d.gateDocumentVault === 'boolean' ? d.gateDocumentVault : true,
+      ...legacyGates,
+      planServices: normalizePlanServices(d.planServices, legacyGates),
       updatedAtLabel: updatedAt
         ? updatedAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
         : undefined,
@@ -79,6 +85,15 @@ export async function saveMonetizationConfig(config: MonetizationConfig): Promis
   const clampInt = (v: number, min: number, max: number) =>
     Math.max(min, Math.min(max, Math.round(Number(v) || 0)));
 
+  const normalizedServices = normalizePlanServices(config.planServices, config).map((svc) => ({
+    key: svc.key,
+    name: svc.name.slice(0, 80),
+    description: svc.description.slice(0, 180),
+    plans: svc.plans,
+    builtIn: Boolean(svc.builtIn),
+  }));
+  const derivedGates = deriveLegacyGatesFromServices(normalizedServices);
+
   const payload = {
     plusPriceInr: clampInt(config.plusPriceInr, 0, 10000),
     plusYearlyInr: clampInt(config.plusYearlyInr, 0, 100000),
@@ -86,11 +101,12 @@ export async function saveMonetizationConfig(config: MonetizationConfig): Promis
     cscYearlyInr: clampInt(config.cscYearlyInr, 0, 500000),
     freeDocScanLimit: clampInt(config.freeDocScanLimit, 0, 50),
     freeVoiceQueryLimit: clampInt(config.freeVoiceQueryLimit, 0, 200),
-    gateDocumentScan: Boolean(config.gateDocumentScan),
-    gateLiveVoice: Boolean(config.gateLiveVoice),
-    gateOfficialVerify: Boolean(config.gateOfficialVerify),
-    gatePrintExport: Boolean(config.gatePrintExport),
-    gateDocumentVault: Boolean(config.gateDocumentVault),
+    gateDocumentScan: derivedGates.gateDocumentScan,
+    gateLiveVoice: derivedGates.gateLiveVoice,
+    gateOfficialVerify: derivedGates.gateOfficialVerify,
+    gatePrintExport: derivedGates.gatePrintExport,
+    gateDocumentVault: derivedGates.gateDocumentVault,
+    planServices: normalizedServices,
     updatedBy: user.uid,
     updatedAt: serverTimestamp(),
   };

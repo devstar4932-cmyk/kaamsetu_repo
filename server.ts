@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { KaamSetuVectorDb, type VectorSchemeInput } from './vectorDb.ts';
+import { DEFAULT_PLAN_SERVICES } from './src/utils/monetization.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -249,6 +250,7 @@ async function startServer() {
       gateOfficialVerify: true,
       gatePrintExport: true,
       gateDocumentVault: true,
+      planServices: DEFAULT_PLAN_SERVICES,
       source: 'default',
     });
   });
@@ -1121,7 +1123,64 @@ async function startServer() {
         return;
       }
 
-      // 2. Minimal-context RAG fallback (inject ONLY compact top vector chunk + minimal thinking)
+      // 2. Grounded recommendation (for personal profile / state + degree queries) OR minimal-context RAG fallback
+      if (vectorResolved.needsGroundedSearch) {
+        const groundedPrompt = [
+          `Citizen profile / question: ${safeQuestion}`,
+          vectorResolved.mentionedStateCode
+            ? `Detected State/UT code: ${vectorResolved.mentionedStateCode.toUpperCase()} (recommend ONLY Central Govt schemes + schemes from this specific State/UT; NEVER suggest schemes from unrelated states like Chandigarh, Punjab, Maharashtra, etc.).`
+            : '',
+          `Active workspace scheme context: ${schemeName || 'General Central & State Schemes'} (${schemePortal || 'india.gov.in'})`,
+          `Reply language: ${languageName || 'English'}`,
+          vectorResolved.compactContext
+            ? `Relevant in-catalog Central/State schemes:\n${vectorResolved.compactContext}`
+            : '',
+          safeChecklist ? `Checklist: ${safeChecklist}` : '',
+          'Task: Carefully match schemes to the citizen’s exact age, State/UT, gender context, and education/job stage (e.g. for a 23-year-old B.Tech graduate in Jharkhand, recommend relevant Central & Jharkhand schemes such as PM Internship Scheme, Skill India Digital / PMKVY, PMEGP or PM Mudra Yojana, National Career Service, or Jharkhand Mukhyamantri Sarathi Yojana — NEVER recommend women-only cash grants like Maiya Samman, senior-citizen pensions, or other states’ schemes unless the user fits).',
+          'Write 3-5 clear spoken-friendly sentences naming 2-4 qualifying schemes with their official .gov.in portals, then finish on a new final line with exactly: FOLLOW_UPS: <short question 1> | <short question 2>',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const groundedInteraction = await ai.interactions.create({
+          model: 'gemini-helium',
+          input: groundedPrompt,
+          system_instruction: `${SYSTEM_BASE}\nStrictly filter schemes by the user's stated state, age, gender, and qualifications.`,
+          tools: [{ type: 'google_search' }],
+          generation_config: { thinking_level: 'minimal' },
+          store: false,
+        });
+
+        const rawText = (groundedInteraction.output_text || '').trim();
+        const followIdx = rawText.lastIndexOf('FOLLOW_UPS:');
+        let answerText = rawText;
+        let followUps = [
+          'What documents should I keep ready for these schemes?',
+          'How do I apply on the official .gov.in portal?',
+        ];
+        if (followIdx >= 0) {
+          answerText = rawText.slice(0, followIdx).trim();
+          const fLine = rawText.slice(followIdx + 'FOLLOW_UPS:'.length).trim();
+          const parts = fLine
+            .split('|')
+            .map((x) => x.trim())
+            .filter(Boolean)
+            .slice(0, 2);
+          if (parts.length > 0) followUps = parts;
+        }
+
+        res.json({
+          answer: answerText || 'Please verify eligible schemes for your state on myscheme.gov.in.',
+          followUps,
+          privacyWarning,
+          source: 'grounded-vector-rag-gemini',
+          tokensUsed: Number(
+            (groundedInteraction as { usage?: { total_tokens?: number } }).usage?.total_tokens ?? 0
+          ),
+        });
+        return;
+      }
+
       const prompt = [
         `Active scheme: ${schemeName || 'General Central & State Schemes'} (${schemePortal || 'india.gov.in'})`,
         `Reply language: ${languageName || 'English'}`,
@@ -1223,6 +1282,9 @@ async function startServer() {
       const prompt = [
         `Active scheme: ${schemeName || 'General Central & State Schemes'} (${schemePortal || 'india.gov.in'})`,
         `Reply language: ${languageName || 'English'}`,
+        vectorResolved.mentionedStateCode
+          ? `Detected State/UT code: ${vectorResolved.mentionedStateCode.toUpperCase()} (recommend only Central + this State/UT schemes; strictly exclude other states and mismatched age/gender schemes).`
+          : '',
         vectorResolved.compactContext ? `Vector DB facts:\n${vectorResolved.compactContext}` : '',
         checklistSummary ? `Checklist: ${redactPII(String(checklistSummary))}` : '',
         safeHistory ? `Recent:\n${safeHistory}` : '',
@@ -1234,16 +1296,19 @@ async function startServer() {
       const interaction = await ai.interactions.create({
         model: 'gemini-helium',
         input: prompt,
-        system_instruction: `${SYSTEM_BASE}\nHelp the user prepare paperwork step by step. Use clear plain prose without markdown clutter or raw code.`,
+        system_instruction: `${SYSTEM_BASE}\nHelp the user prepare paperwork step by step and match schemes strictly to their stated state, age, gender, and education. Use clear plain prose without markdown clutter or raw code.`,
+        ...(vectorResolved.needsGroundedSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
         generation_config: { thinking_level: 'minimal' },
         store: false,
       });
 
-      const answer = interaction.output_text?.trim() || 'I could not generate a reply. Please verify details on the official portal.';
+      const answer =
+        interaction.output_text?.trim() ||
+        'I could not generate a reply. Please verify details on the official portal.';
       res.json({
         answer,
         privacyWarning,
-        source: 'vector-rag-gemini',
+        source: vectorResolved.needsGroundedSearch ? 'grounded-vector-rag-gemini' : 'vector-rag-gemini',
         tokensUsed: Number((interaction as { usage?: { total_tokens?: number } }).usage?.total_tokens ?? 0),
       });
     } catch (err) {

@@ -219,6 +219,10 @@
         "gateOfficialVerify": { "type": "boolean" },
         "gatePrintExport": { "type": "boolean" },
         "gateDocumentVault": { "type": "boolean" },
+        "planServices": {
+          "type": "array",
+          "description": "Up to 30 configurable service-to-plan entitlements allowing admins to enable, disable, add, or move services across Free, Plus, and CSC Partner plans."
+        },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

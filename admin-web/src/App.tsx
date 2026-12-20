@@ -14,6 +14,7 @@ import {
   LogIn,
   LogOut,
   Mail,
+  Plus,
   RefreshCw,
   Search,
   Server,
@@ -21,6 +22,7 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react';
 import {
@@ -46,9 +48,13 @@ import {
   DEFAULT_MONETIZATION_CONFIG,
   OWNER_ADMIN_EMAIL,
   computeAdminMetrics,
+  deriveLegacyGatesFromServices,
+  normalizePlanServices,
+  sanitizeServiceKey,
   type BillingLedgerRecord,
   type MonetizationConfig,
   type PlanId,
+  type PlanServiceDefinition,
   type UserAnalyticsRecord,
 } from './monetization';
 import {
@@ -109,10 +115,15 @@ export default function App() {
     sources?: GroundedSource[];
   } | null>(null);
 
-  // Monetization editor
+  // Monetization & Service-to-Plan matrix editor
   const [draftConfig, setDraftConfig] = useState<MonetizationConfig>(DEFAULT_MONETIZATION_CONFIG);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configSavedMsg, setConfigSavedMsg] = useState<string | null>(null);
+  const [newServiceName, setNewServiceName] = useState('');
+  const [newServiceDesc, setNewServiceDesc] = useState('');
+  const [newServiceKey, setNewServiceKey] = useState('');
+  const [newServicePlans, setNewServicePlans] = useState<PlanId[]>(['plus', 'csc_partner']);
+  const [serviceMatrixError, setServiceMatrixError] = useState<string | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<{
     provider: string;
     liveMode: boolean;
@@ -182,8 +193,12 @@ export default function App() {
       setSchemes(loadedSchemes);
       setVectorMap(loadedVectors);
       setSyncMeta(loadedMeta);
-      setMonetizationConfig(loadedConfig);
-      setDraftConfig(loadedConfig);
+      const normalizedConfig: MonetizationConfig = {
+        ...loadedConfig,
+        planServices: normalizePlanServices(loadedConfig.planServices, loadedConfig),
+      };
+      setMonetizationConfig(normalizedConfig);
+      setDraftConfig(normalizedConfig);
       if (paymentCfg) {
         const limits =
           paymentCfg.notificationLimits && typeof paymentCfg.notificationLimits === 'object'
@@ -431,16 +446,108 @@ export default function App() {
     }
   };
 
+  const activePlanServices = useMemo(
+    () => normalizePlanServices(draftConfig.planServices, draftConfig),
+    [draftConfig]
+  );
+
+  const updateDraftServices = (nextServices: PlanServiceDefinition[]) => {
+    const legacy = deriveLegacyGatesFromServices(nextServices);
+    setDraftConfig((prev) => ({
+      ...prev,
+      ...legacy,
+      planServices: nextServices,
+    }));
+    setConfigSavedMsg(null);
+  };
+
+  const handleToggleServicePlan = (serviceKey: string, planId: PlanId) => {
+    const planOrder: PlanId[] = ['free', 'plus', 'csc_partner'];
+    const nextServices = activePlanServices.map((svc) => {
+      if (svc.key !== serviceKey) return svc;
+      const hasPlan = svc.plans.includes(planId);
+      const nextPlans = hasPlan
+        ? svc.plans.filter((p) => p !== planId)
+        : planOrder.filter((p) => p === planId || svc.plans.includes(p));
+      return { ...svc, plans: nextPlans };
+    });
+    updateDraftServices(nextServices);
+  };
+
+  const handleDisableServiceEverywhere = (serviceKey: string) => {
+    const nextServices = activePlanServices.map((svc) =>
+      svc.key === serviceKey ? { ...svc, plans: [] } : svc
+    );
+    updateDraftServices(nextServices);
+  };
+
+  const handleRemoveCustomService = (serviceKey: string) => {
+    const nextServices = activePlanServices.filter(
+      (svc) => svc.builtIn || svc.key !== serviceKey
+    );
+    updateDraftServices(nextServices);
+  };
+
+  const handleToggleNewServicePlan = (planId: PlanId) => {
+    const planOrder: PlanId[] = ['free', 'plus', 'csc_partner'];
+    setNewServicePlans((prev) =>
+      prev.includes(planId)
+        ? prev.filter((p) => p !== planId)
+        : planOrder.filter((p) => p === planId || prev.includes(p))
+    );
+  };
+
+  const handleAddCustomService = () => {
+    setServiceMatrixError(null);
+    const cleanName = newServiceName.trim();
+    if (cleanName.length < 2) {
+      setServiceMatrixError('Enter a service name (at least 2 characters).');
+      return;
+    }
+    const derivedKey = sanitizeServiceKey(newServiceKey.trim() || cleanName);
+    if (!derivedKey || derivedKey.length < 2) {
+      setServiceMatrixError('Enter a valid service key using letters, numbers, or underscores.');
+      return;
+    }
+    if (activePlanServices.length >= 30) {
+      setServiceMatrixError('Maximum of 30 configured services reached.');
+      return;
+    }
+    if (activePlanServices.some((s) => s.key === derivedKey)) {
+      setServiceMatrixError(`Service key "${derivedKey}" already exists in the matrix.`);
+      return;
+    }
+    const nextService: PlanServiceDefinition = {
+      key: derivedKey,
+      name: cleanName.slice(0, 80),
+      description: newServiceDesc.trim().slice(0, 180) || 'Admin-configured plan service.',
+      plans: [...newServicePlans],
+      builtIn: false,
+    };
+    updateDraftServices([...activePlanServices, nextService]);
+    setNewServiceName('');
+    setNewServiceDesc('');
+    setNewServiceKey('');
+    setNewServicePlans(['plus', 'csc_partner']);
+  };
+
   const handleSaveMonetization = async (e: FormEvent) => {
     e.preventDefault();
     setSavingConfig(true);
     setConfigSavedMsg(null);
     setDataError(null);
     try {
-      await saveMonetizationConfig(draftConfig);
-      setMonetizationConfig(draftConfig);
+      const normalizedServices = normalizePlanServices(draftConfig.planServices, draftConfig);
+      const nextPayload: MonetizationConfig = {
+        ...draftConfig,
+        ...deriveLegacyGatesFromServices(normalizedServices),
+        planServices: normalizedServices,
+      };
+      await saveMonetizationConfig(nextPayload);
+      setDraftConfig(nextPayload);
+      setMonetizationConfig(nextPayload);
       setConfigSavedMsg(
-        'Monetization pricing and feature gates saved to Firestore and applied live across the Citizen App.'
+        'Pricing and service-to-plan entitlements saved to Firestore and applied live across the Citizen App.'
       );
     } catch (err) {
       setDataError(err instanceof Error ? err.message : 'Failed to save monetization settings.');
@@ -1384,58 +1491,201 @@ export default function App() {
                   </label>
                 </div>
 
-                <div className="pt-4 border-t border-outline-variant flex flex-col gap-3">
-                  <h3 className="text-sm font-semibold text-on-surface">
-                    Chargeable Feature Gates (Plus / CSC Partner)
-                  </h3>
+                <div className="pt-4 border-t border-outline-variant flex flex-col gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-on-surface">
+                        Service &amp; Plan Entitlement Matrix
+                      </h3>
+                      <p className="text-xs text-on-surface-variant mt-0.5">
+                        Enable, disable, or move any service between Free Citizen, KaamSetu Plus, and CSC Partner plans, or add new future features ({activePlanServices.length}/30).
+                      </p>
+                    </div>
+                  </div>
 
-                  {(
-                    [
-                      {
-                        key: 'gateDocumentScan',
-                        title: 'Gate AI Document Photo/PDF Verification after free limit',
-                        desc: 'Requires Plus or CSC Partner once a citizen uses their monthly free scans.',
-                      },
-                      {
-                        key: 'gateLiveVoice',
-                        title: 'Gate Real-Time Live Voice Assistant',
-                        desc: 'Restricts hands-free streaming voice sessions to paid subscribers.',
-                      },
-                      {
-                        key: 'gateOfficialVerify',
-                        title: 'Gate Live .gov.in Official Rules Verification',
-                        desc: 'Requires paid plan to run grounded live portal rule verification.',
-                      },
-                      {
-                        key: 'gatePrintExport',
-                        title: 'Gate Printable / Exportable CSC Readiness Packet',
-                        desc: 'Requires paid plan to print or export the formatted CSC desk packet.',
-                      },
-                      {
-                        key: 'gateDocumentVault',
-                        title: 'Gate Private Document Vault (Save & Reuse Papers)',
-                        desc: 'Allows Plus & CSC Partner subscribers to save verified document details (Zero-PII) and reuse them across future schemes.',
-                      },
-                    ] as const
-                  ).map((item) => (
-                    <label
-                      key={item.key}
-                      className="flex items-start justify-between gap-4 p-3.5 rounded-[12px] border border-outline-variant bg-surface-low cursor-pointer"
-                    >
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-xs font-semibold text-on-surface">{item.title}</span>
-                        <span className="text-[11px] text-on-surface-variant">{item.desc}</span>
+                  <div className="overflow-x-auto border border-outline-variant rounded-[12px]">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-surface-low border-b border-outline-variant text-on-surface-variant">
+                          <th className="px-4 py-2.5 font-semibold">Service / Feature</th>
+                          <th className="px-3 py-2.5 font-semibold text-center whitespace-nowrap">
+                            Free Citizen
+                          </th>
+                          <th className="px-3 py-2.5 font-semibold text-center whitespace-nowrap">
+                            KaamSetu Plus
+                          </th>
+                          <th className="px-3 py-2.5 font-semibold text-center whitespace-nowrap">
+                            CSC Partner
+                          </th>
+                          <th className="px-3 py-2.5 font-semibold text-right whitespace-nowrap">
+                            Controls
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant bg-surface-lowest">
+                        {activePlanServices.map((svc) => {
+                          const isDisabledEverywhere = svc.plans.length === 0;
+                          return (
+                            <tr key={svc.key} className={isDisabledEverywhere ? 'opacity-65' : ''}>
+                              <td className="px-4 py-3 align-top min-w-[260px]">
+                                <div className="font-semibold text-on-surface">{svc.name}</div>
+                                <div className="text-[11px] text-on-surface-variant mt-0.5 leading-relaxed">
+                                  {svc.description}
+                                </div>
+                                <div className="font-mono text-[10px] text-on-surface-variant mt-1">
+                                  key: {svc.key}
+                                  {svc.key === 'document_scan' && !svc.plans.includes('free')
+                                    ? ` · Free users still get ${draftConfig.freeDocScanLimit}/mo trial`
+                                    : svc.key === 'voice_query' && !svc.plans.includes('free')
+                                      ? ` · Free users still get ${draftConfig.freeVoiceQueryLimit}/mo trial`
+                                      : ''}
+                                  {isDisabledEverywhere ? ' · Disabled on all plans' : ''}
+                                </div>
+                              </td>
+                              {(['free', 'plus', 'csc_partner'] as const).map((planId) => {
+                                const checked = svc.plans.includes(planId);
+                                const planLabel =
+                                  planId === 'free'
+                                    ? 'Free Citizen'
+                                    : planId === 'plus'
+                                      ? 'KaamSetu Plus'
+                                      : 'CSC Partner';
+                                return (
+                                  <td key={planId} className="px-3 py-3 text-center align-middle">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => handleToggleServicePlan(svc.key, planId)}
+                                      aria-label={`${svc.name} in ${planLabel}`}
+                                      className="w-4 h-4 accent-primary cursor-pointer"
+                                    />
+                                  </td>
+                                );
+                              })}
+                              <td className="px-3 py-3 text-right align-middle whitespace-nowrap">
+                                <div className="inline-flex items-center gap-2">
+                                  {!isDisabledEverywhere ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDisableServiceEverywhere(svc.key)}
+                                      className="px-2.5 py-1 rounded-[8px] border border-outline-variant bg-surface-low text-[11px] font-medium text-on-surface-variant hover:text-on-surface cursor-pointer"
+                                    >
+                                      Disable
+                                    </button>
+                                  ) : (
+                                    <span className="text-[11px] text-on-surface-variant font-medium">
+                                      Off
+                                    </span>
+                                  )}
+                                  {!svc.builtIn && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveCustomService(svc.key)}
+                                      aria-label={`Remove custom service ${svc.name}`}
+                                      className="w-7 h-7 rounded-[8px] border border-outline-variant bg-surface-low text-on-surface-variant hover:text-error inline-flex items-center justify-center cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Add Future Service / Feature */}
+                  <div className="rounded-[12px] border border-outline-variant bg-surface-low p-4 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-on-surface">
+                        <Plus className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                        <span>Add New Future Service / Feature</span>
                       </div>
-                      <input
-                        type="checkbox"
-                        checked={draftConfig[item.key]}
-                        onChange={(e) =>
-                          setDraftConfig((c) => ({ ...c, [item.key]: e.target.checked }))
-                        }
-                        className="mt-0.5 w-4 h-4 accent-primary cursor-pointer shrink-0"
-                      />
-                    </label>
-                  ))}
+                      <span className="text-[11px] text-on-surface-variant">
+                        {30 - activePlanServices.length} slot(s) remaining
+                      </span>
+                    </div>
+
+                    {serviceMatrixError && (
+                      <p className="text-xs text-on-warning-container bg-warning-container/60 border border-outline-variant rounded-[8px] px-3 py-2">
+                        {serviceMatrixError}
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <label className="flex flex-col gap-1 text-[11px] font-medium text-on-surface">
+                        <span>Service Name</span>
+                        <input
+                          type="text"
+                          value={newServiceName}
+                          onChange={(e) => setNewServiceName(e.target.value)}
+                          placeholder="e.g. WhatsApp Application Alerts"
+                          maxLength={80}
+                          className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs focus:border-primary focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-[11px] font-medium text-on-surface">
+                        <span>Feature Key (auto or custom)</span>
+                        <input
+                          type="text"
+                          value={newServiceKey}
+                          onChange={(e) => setNewServiceKey(e.target.value)}
+                          placeholder={
+                            sanitizeServiceKey(newServiceName) || 'e.g. whatsapp_alerts'
+                          }
+                          maxLength={48}
+                          className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant font-mono text-xs focus:border-primary focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-[11px] font-medium text-on-surface">
+                        <span>Short Citizen Description</span>
+                        <input
+                          type="text"
+                          value={newServiceDesc}
+                          onChange={(e) => setNewServiceDesc(e.target.value)}
+                          placeholder="What citizens get when enabled"
+                          maxLength={180}
+                          className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs focus:border-primary focus:outline-none"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-on-surface">
+                        <span className="text-[11px] font-semibold text-on-surface-variant">
+                          Assign to plans:
+                        </span>
+                        {(['free', 'plus', 'csc_partner'] as const).map((planId) => (
+                          <label key={planId} className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={newServicePlans.includes(planId)}
+                              onChange={() => handleToggleNewServicePlan(planId)}
+                              className="w-4 h-4 accent-primary cursor-pointer"
+                            />
+                            <span>
+                              {planId === 'free'
+                                ? 'Free Citizen'
+                                : planId === 'plus'
+                                  ? 'KaamSetu Plus'
+                                  : 'CSC Partner'}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleAddCustomService}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[8px] border border-primary/40 bg-surface-lowest text-primary text-xs font-semibold hover:bg-primary/5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Add to Matrix</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between gap-4 pt-2">

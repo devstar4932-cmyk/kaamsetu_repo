@@ -342,8 +342,13 @@ public class KaamSetuApiController {
       return direct;
     }
 
+    String compactContext = String.valueOf(resolved.getOrDefault("compactContext", ""));
+    Object rawStateCode = resolved.get("mentionedStateCode");
+    String mentionedStateCode = rawStateCode == null ? null : String.valueOf(rawStateCode);
+    boolean useGoogleSearch = Boolean.TRUE.equals(resolved.get("needsGroundedSearch"));
+
     String cacheKey =
-        "ai:voice:"
+        "ai:voice:v2:"
             + redisCacheService.sha256Key(
                 body.schemeName(), body.languageName(), body.question(), body.checklistSummary());
     Optional<Map<String, Object>> cached =
@@ -362,7 +367,10 @@ public class KaamSetuApiController {
             body.languageName(),
             body.schemeName(),
             body.schemePortal(),
-            body.checklistSummary());
+            body.checklistSummary(),
+            compactContext,
+            mentionedStateCode,
+            useGoogleSearch);
     if (result != null && result.get("privacyWarning") == null && result.get("answer") != null) {
       redisCacheService.putJson(cacheKey, result, redisCacheService.aiCacheTtlSeconds());
     }
@@ -399,13 +407,20 @@ public class KaamSetuApiController {
       direct.put("tokensUsed", 0);
       return direct;
     }
+    String compactContext = String.valueOf(resolved.getOrDefault("compactContext", ""));
+    Object rawStateCode = resolved.get("mentionedStateCode");
+    String mentionedStateCode = rawStateCode == null ? null : String.valueOf(rawStateCode);
+    boolean useGoogleSearch = Boolean.TRUE.equals(resolved.get("needsGroundedSearch"));
     return geminiService.chat(
         body.message(),
         body.history(),
         body.languageName(),
         body.schemeName(),
         body.schemePortal(),
-        body.checklistSummary());
+        body.checklistSummary(),
+        compactContext,
+        mentionedStateCode,
+        useGoogleSearch);
   }
 
   public record ExtractDocumentRequest(

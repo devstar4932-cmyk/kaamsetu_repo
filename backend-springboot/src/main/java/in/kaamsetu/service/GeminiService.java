@@ -152,15 +152,87 @@ public class GeminiService {
       String schemeName,
       String schemePortal,
       String checklistSummary) {
+    return voiceAsk(question, languageName, schemeName, schemePortal, checklistSummary, "", null, false);
+  }
+
+  public Map<String, Object> voiceAsk(
+      String question,
+      String languageName,
+      String schemeName,
+      String schemePortal,
+      String checklistSummary,
+      String compactContext,
+      String mentionedStateCode,
+      boolean useGoogleSearch) {
     String warning = PrivacyGuard.detectWarning(question);
     String safeQuestion = PrivacyGuard.redactPii(question);
     String safeChecklist = PrivacyGuard.redactPii(checklistSummary);
+    String safeCtx = compactContext == null ? "" : compactContext.trim();
+    String stateHint = (mentionedStateCode == null || mentionedStateCode.isBlank())
+        ? ""
+        : "Detected State/UT code: " + mentionedStateCode.toUpperCase()
+            + " (recommend ONLY Central Govt schemes + schemes from this State/UT; NEVER suggest other states' schemes).";
+
+    if (useGoogleSearch) {
+      String groundedPrompt = String.join(
+          "\n",
+          "Citizen profile / question: " + safeQuestion,
+          stateHint,
+          "Active workspace scheme context: " + defaultIfBlank(schemeName, "General Central & State Schemes")
+              + " (" + defaultIfBlank(schemePortal, "india.gov.in") + ")",
+          "Preferred reply language: " + defaultIfBlank(languageName, "English"),
+          safeCtx.isEmpty() ? "" : "In-catalog Central/State facts:\n" + safeCtx,
+          safeChecklist.isEmpty() ? "" : "Current checklist status: " + safeChecklist,
+          "Task: Recommend 2-4 qualifying official Indian .gov.in schemes strictly matching the citizen's stated State/UT, age, gender context, and education/job stage (e.g. PM Internship Scheme, Skill India / PMKVY, PMEGP / PM Mudra Yojana, National Career Service, or home-state youth/skill/scholarship schemes). NEVER recommend women-only grants, senior pensions, or other states' schemes unless the citizen explicitly fits.",
+          "Return 3-5 warm spoken-friendly sentences naming schemes and official .gov.in portals, followed on the final line by: FOLLOW_UPS: <question 1> | <question 2>");
+
+      Map<String, Object> payload = new HashMap<>();
+      payload.put("model", textModel);
+      payload.put("input", groundedPrompt);
+      payload.put("system_instruction",
+          SYSTEM_BASE + "\nStrictly filter recommended schemes by the citizen's state, age, gender, and education.");
+      payload.put("tools", List.of(Map.of("type", "google_search")));
+      payload.put("generation_config", Map.of("thinking_level", "minimal"));
+      payload.put("store", false);
+
+      JsonNode interaction = callInteractions(payload);
+      String rawText = extractOutputText(interaction);
+      String answerText = rawText;
+      List<String> followUps = List.of(
+          "What documents should I keep ready for these schemes?",
+          "How do I apply on the official .gov.in portal?");
+
+      int idx = rawText.lastIndexOf("FOLLOW_UPS:");
+      if (idx >= 0) {
+        answerText = rawText.substring(0, idx).trim();
+        String tail = rawText.substring(idx + "FOLLOW_UPS:".length()).trim();
+        String[] parts = tail.split("\\|");
+        List<String> parsedFollows = new ArrayList<>();
+        for (String p : parts) {
+          String trimmed = p.trim();
+          if (!trimmed.isEmpty()) parsedFollows.add(trimmed);
+          if (parsedFollows.size() >= 2) break;
+        }
+        if (!parsedFollows.isEmpty()) {
+          followUps = parsedFollows;
+        }
+      }
+
+      Map<String, Object> res = new HashMap<>();
+      res.put("answer", answerText.isEmpty() ? "Please check eligible schemes for your state on myscheme.gov.in." : answerText);
+      res.put("followUps", followUps);
+      res.put("privacyWarning", warning);
+      res.put("source", "grounded-vector-rag-gemini");
+      return res;
+    }
 
     String prompt = String.join(
         "\n",
         "Active scheme: " + defaultIfBlank(schemeName, "General Central & State Schemes")
             + " (" + defaultIfBlank(schemePortal, "india.gov.in") + ")",
         "Preferred reply language: " + defaultIfBlank(languageName, "English"),
+        stateHint,
+        safeCtx.isEmpty() ? "" : "Vector DB facts:\n" + safeCtx,
         safeChecklist.isEmpty() ? "" : "Current checklist status: " + safeChecklist,
         "Citizen question: " + safeQuestion);
 
@@ -209,8 +281,26 @@ public class GeminiService {
       String schemeName,
       String schemePortal,
       String checklistSummary) {
+    return chat(message, history, languageName, schemeName, schemePortal, checklistSummary, "", null, false);
+  }
+
+  public Map<String, Object> chat(
+      String message,
+      List<Map<String, String>> history,
+      String languageName,
+      String schemeName,
+      String schemePortal,
+      String checklistSummary,
+      String compactContext,
+      String mentionedStateCode,
+      boolean useGoogleSearch) {
     String warning = PrivacyGuard.detectWarning(message);
     String safeMsg = PrivacyGuard.redactPii(message);
+    String safeCtx = compactContext == null ? "" : compactContext.trim();
+    String stateHint = (mentionedStateCode == null || mentionedStateCode.isBlank())
+        ? ""
+        : "Detected State/UT code: " + mentionedStateCode.toUpperCase()
+            + " (recommend ONLY Central + this State/UT schemes; exclude other states and mismatched demographics).";
 
     StringBuilder historyBlock = new StringBuilder();
     if (history != null) {
@@ -230,6 +320,8 @@ public class GeminiService {
         "Active scheme: " + defaultIfBlank(schemeName, "General Schemes")
             + " (" + defaultIfBlank(schemePortal, "india.gov.in") + ")",
         "Preferred reply language: " + defaultIfBlank(languageName, "English"),
+        stateHint,
+        safeCtx.isEmpty() ? "" : "Vector DB facts:\n" + safeCtx,
         checklistSummary == null || checklistSummary.isBlank()
             ? ""
             : "Checklist status: " + PrivacyGuard.redactPii(checklistSummary),
@@ -240,7 +332,10 @@ public class GeminiService {
     payload.put("model", textModel);
     payload.put("input", prompt);
     payload.put("system_instruction",
-        SYSTEM_BASE + "\nHelp the citizen prepare paperwork step by step in clear plain prose.");
+        SYSTEM_BASE + "\nHelp the citizen prepare paperwork step by step and match schemes strictly to their stated state, age, gender, and education in clear plain prose.");
+    if (useGoogleSearch) {
+      payload.put("tools", List.of(Map.of("type", "google_search")));
+    }
     payload.put("generation_config", Map.of("thinking_level", "low"));
     payload.put("store", false);
 
