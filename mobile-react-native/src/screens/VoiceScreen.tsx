@@ -29,35 +29,59 @@ import type { MobileStrings } from '../data/i18n';
 import type { MobileGatedFeature } from '../data/monetization';
 
 interface VoiceScreenProps {
+  schemes: MobileScheme[];
   activeScheme: MobileScheme;
+  hasExplicitScheme: boolean;
+  sessionVersion: number;
   language: MobileLanguage;
   canUseLiveVoice: boolean;
+  onSelectVoiceScheme: (schemeId: string) => void;
+  onClearSession: () => void;
   onCheckFeatureAccess: (feature: MobileGatedFeature) => boolean;
   onRecordUsage: (feature: MobileGatedFeature) => void;
   strings: MobileStrings;
 }
 
 export function VoiceScreen({
+  schemes,
   activeScheme,
+  hasExplicitScheme,
+  sessionVersion,
   language,
   canUseLiveVoice,
+  onSelectVoiceScheme,
+  onClearSession,
   onCheckFeatureAccess,
   onRecordUsage,
   strings,
 }: VoiceScreenProps) {
+  const isGeneralMode = !hasExplicitScheme;
+  const getDefaultTranscript = (general: boolean) =>
+    general
+      ? 'Which Central or State government schemes fit my profile, and what documents are needed?'
+      : `What papers are missing for ${activeScheme.shortName}, and is my bank link ready?`;
+  const getDefaultAnswer = (general: boolean) =>
+    general
+      ? `Tap the mic or type your state, age, occupation, or question in ${language.label} — KaamSetu searches across all Central and State schemes instead of locking to a single scheme.`
+      : `Tap the mic to speak in ${language.label} for ${activeScheme.name}.`;
+  const getDefaultFollowUps = (general: boolean) =>
+    general
+      ? [
+          'Which Central & State schemes fit a graduate or job seeker in my state?',
+          'How do I check if my bank is Aadhaar-seeded for DBT?',
+        ]
+      : [
+          `What papers are needed for ${activeScheme.shortName}?`,
+          `What is the official portal for ${activeScheme.shortName}?`,
+        ];
+
   const [voiceMode, setVoiceMode] = useState<'record' | 'live'>('record');
   const [question, setQuestion] = useState('');
-  const [transcript, setTranscript] = useState(
-    `What papers are missing for ${activeScheme.shortName}, and is my bank link ready?`
-  );
-  const [answer, setAnswer] = useState(
-    `Tap the mic to speak in ${language.label} or ask a question below to get guidance from the KaamSetu backend.`
-  );
+  const [hasCustomConversation, setHasCustomConversation] = useState(false);
+  const [transcript, setTranscript] = useState(() => getDefaultTranscript(isGeneralMode));
+  const [answer, setAnswer] = useState(() => getDefaultAnswer(isGeneralMode));
   const [answerSource, setAnswerSource] = useState<string | null>(null);
-  const [followUps, setFollowUps] = useState<string[]>([
-    `What papers are needed for ${activeScheme.shortName}?`,
-    'How do I check if my bank is Aadhaar-seeded for DBT?',
-  ]);
+  const [followUps, setFollowUps] = useState<string[]>(() => getDefaultFollowUps(isGeneralMode));
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -69,6 +93,7 @@ export function VoiceScreen({
   const soundRef = useRef<Audio.Sound | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
+  const lastSessionVersionRef = useRef<number>(sessionVersion);
 
   const stopPlayback = async () => {
     Speech.stop();
@@ -97,6 +122,23 @@ export function VoiceScreen({
     setLiveConnecting(false);
   };
 
+  const resetLocalState = (forceGeneral: boolean) => {
+    void stopPlayback();
+    closeLiveSocket();
+    if (recordingRef.current) {
+      void recordingRef.current.stopAndUnloadAsync().catch(() => {});
+      recordingRef.current = null;
+      setRecording(null);
+    }
+    setQuestion('');
+    setError(null);
+    setAnswerSource(null);
+    setHasCustomConversation(false);
+    setTranscript(getDefaultTranscript(forceGeneral));
+    setAnswer(getDefaultAnswer(forceGeneral));
+    setFollowUps(getDefaultFollowUps(forceGeneral));
+  };
+
   useEffect(() => {
     return () => {
       void stopPlayback();
@@ -108,21 +150,20 @@ export function VoiceScreen({
     };
   }, []);
 
-  // Reset prompts cleanly when scheme or language switches
   useEffect(() => {
-    void stopPlayback();
-    closeLiveSocket();
-    setError(null);
-    setAnswerSource(null);
-    setTranscript(`What papers are needed for ${activeScheme.shortName}?`);
-    setAnswer(
-      `Tap the mic to speak in ${language.label} for ${activeScheme.name}.`
-    );
-    setFollowUps([
-      `What papers are needed for ${activeScheme.shortName}?`,
-      `What is the official portal for ${activeScheme.shortName}?`,
-    ]);
-  }, [activeScheme.id, language.code]);
+    if (sessionVersion !== lastSessionVersionRef.current) {
+      lastSessionVersionRef.current = sessionVersion;
+      resetLocalState(isGeneralMode);
+    }
+  }, [sessionVersion, isGeneralMode]);
+
+  useEffect(() => {
+    if (!hasCustomConversation) {
+      setTranscript(getDefaultTranscript(isGeneralMode));
+      setAnswer(getDefaultAnswer(isGeneralMode));
+      setFollowUps(getDefaultFollowUps(isGeneralMode));
+    }
+  }, [isGeneralMode, activeScheme.id, language.code, hasCustomConversation]);
 
   const ask = async (qText: string) => {
     const clean = qText.trim();
@@ -135,6 +176,7 @@ export function VoiceScreen({
     }
 
     if (voiceMode === 'live' && liveConnected && wsRef.current?.readyState === WebSocket.OPEN) {
+      setHasCustomConversation(true);
       setTranscript(clean);
       setError(null);
       wsRef.current.send(JSON.stringify({ type: 'text', text: clean }));
@@ -146,17 +188,18 @@ export function VoiceScreen({
     }
 
     setError(null);
+    setHasCustomConversation(true);
     setTranscript(clean);
     setLoading(true);
     try {
-      const checklistSummary = activeScheme.checklist
-        .map((c) => `${c.title}: ${c.status}`)
-        .join('; ');
+      const checklistSummary = isGeneralMode
+        ? ''
+        : activeScheme.checklist.map((c) => `${c.title}: ${c.status}`).join('; ');
       const res = await voiceAsk({
         question: clean,
         languageName: language.label,
-        schemeName: activeScheme.name,
-        schemePortal: activeScheme.portalLabel,
+        schemeName: isGeneralMode ? 'General Central & State Schemes' : activeScheme.name,
+        schemePortal: isGeneralMode ? 'india.gov.in' : activeScheme.portalLabel,
         checklistSummary,
       });
       setAnswer(res.answer);
@@ -190,8 +233,8 @@ export function VoiceScreen({
     try {
       const minted = await mintVoiceToken({
         languageName: language.label,
-        schemeName: activeScheme.name,
-        schemePortal: activeScheme.portalLabel,
+        schemeName: isGeneralMode ? 'General Central & State Schemes' : activeScheme.name,
+        schemePortal: isGeneralMode ? 'india.gov.in' : activeScheme.portalLabel,
       });
       const url = resolveMobileWsUrl(
         `${minted.wsPath || '/ws/live'}?token=${encodeURIComponent(minted.token)}`
@@ -408,33 +451,80 @@ export function VoiceScreen({
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Mode Toggle synced with Web App */}
-      <View style={styles.modeRow}>
+      {/* Mode Toggle + Clear Session */}
+      <View style={styles.topControlsRow}>
+        <View style={styles.modeRow}>
+          <TouchableOpacity
+            style={[styles.modeChip, voiceMode === 'record' && styles.modeChipActive]}
+            onPress={() => {
+              closeLiveSocket();
+              setVoiceMode('record');
+            }}
+          >
+            <Text style={[styles.modeChipText, voiceMode === 'record' && styles.modeChipTextActive]}>
+              Record &amp; Ask
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.modeChip, voiceMode === 'live' && styles.modeChipActive]}
+            onPress={() => setVoiceMode('live')}
+          >
+            <Ionicons
+              name={canUseLiveVoice ? 'radio-outline' : 'lock-closed-outline'}
+              size={13}
+              color={voiceMode === 'live' ? COLORS.onPrimary : COLORS.onSurfaceVariant}
+            />
+            <Text style={[styles.modeChipText, voiceMode === 'live' && styles.modeChipTextActive]}>
+              Live Voice
+            </Text>
+          </TouchableOpacity>
+        </View>
+
         <TouchableOpacity
-          style={[styles.modeChip, voiceMode === 'record' && styles.modeChipActive]}
+          style={styles.clearBtn}
           onPress={() => {
-            closeLiveSocket();
-            setVoiceMode('record');
+            resetLocalState(true);
+            onClearSession();
           }}
         >
-          <Text style={[styles.modeChipText, voiceMode === 'record' && styles.modeChipTextActive]}>
-            Record &amp; Ask
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.modeChip, voiceMode === 'live' && styles.modeChipActive]}
-          onPress={() => setVoiceMode('live')}
-        >
-          <Ionicons
-            name={canUseLiveVoice ? 'radio-outline' : 'lock-closed-outline'}
-            size={13}
-            color={voiceMode === 'live' ? COLORS.onPrimary : COLORS.onSurfaceVariant}
-          />
-          <Text style={[styles.modeChipText, voiceMode === 'live' && styles.modeChipTextActive]}>
-            Live Voice
-          </Text>
+          <Ionicons name="refresh-outline" size={14} color={COLORS.primary} />
+          <Text style={styles.clearBtnText}>Clear</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Scheme Scope Selector (General All-Schemes vs Specific Scheme) */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scopeRow}>
+        <TouchableOpacity
+          style={[styles.scopeChip, isGeneralMode && styles.scopeChipActive]}
+          onPress={() => {
+            closeLiveSocket();
+            setHasCustomConversation(false);
+            onSelectVoiceScheme('general');
+          }}
+        >
+          <Text style={[styles.scopeChipText, isGeneralMode && styles.scopeChipTextActive]}>
+            All Schemes (General)
+          </Text>
+        </TouchableOpacity>
+        {schemes.slice(0, 8).map((s) => {
+          const active = !isGeneralMode && s.id === activeScheme.id;
+          return (
+            <TouchableOpacity
+              key={s.id}
+              style={[styles.scopeChip, active && styles.scopeChipActive]}
+              onPress={() => {
+                closeLiveSocket();
+                setHasCustomConversation(false);
+                onSelectVoiceScheme(s.id);
+              }}
+            >
+              <Text style={[styles.scopeChipText, active && styles.scopeChipTextActive]}>
+                {s.shortName}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
 
       {/* Mic CTA Hero */}
       <View style={styles.micCard}>
@@ -501,7 +591,7 @@ export function VoiceScreen({
       <View style={styles.answerCard}>
         <View style={styles.rowBetween}>
           <Text style={styles.answerHeading}>
-            {strings.voice.answerHeading} ({activeScheme.shortName})
+            {strings.voice.answerHeading} ({isGeneralMode ? 'All Schemes' : activeScheme.shortName})
           </Text>
           <TouchableOpacity style={styles.listenBtn} onPress={() => void toggleSpeak()}>
             <Ionicons name={speaking ? 'stop' : 'volume-high'} size={15} color={COLORS.onPrimary} />
@@ -519,22 +609,33 @@ export function VoiceScreen({
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
         <Text style={styles.answerBody}>{answer}</Text>
 
-        <View style={styles.statusList}>
-          {activeScheme.checklist.map((item) => {
-            const c = badgeColors(item.status);
-            return (
-              <View key={item.id} style={styles.statusRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.statusTitle}>{item.title}</Text>
-                  <Text style={styles.statusDetail}>{item.detail}</Text>
+        {isGeneralMode ? (
+          <View style={styles.statusRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.statusTitle}>General Scheme Discovery Mode</Text>
+              <Text style={styles.statusDetail}>
+                Covers all Central &amp; State schemes. Tap a scheme above anytime to see its paper checklist.
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.statusList}>
+            {activeScheme.checklist.map((item) => {
+              const c = badgeColors(item.status);
+              return (
+                <View key={item.id} style={styles.statusRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.statusTitle}>{item.title}</Text>
+                    <Text style={styles.statusDetail}>{item.detail}</Text>
+                  </View>
+                  <View style={[styles.badge, { backgroundColor: c.bg }]}>
+                    <Text style={[styles.badgeText, { color: c.fg }]}>{c.label}</Text>
+                  </View>
                 </View>
-                <View style={[styles.badge, { backgroundColor: c.bg }]}>
-                  <Text style={[styles.badgeText, { color: c.fg }]}>{c.label}</Text>
-                </View>
-              </View>
-            );
-          })}
-        </View>
+              );
+            })}
+          </View>
+        )}
       </View>
 
       {/* Quick Chips */}
@@ -553,9 +654,41 @@ export function VoiceScreen({
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.surface },
   content: { padding: 16, gap: 14, paddingBottom: 28 },
+  topControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  clearBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceLowest,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+  },
+  clearBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  scopeRow: { flexDirection: 'row', gap: 6, paddingBottom: 2 },
+  scopeChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceLowest,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+  },
+  scopeChipActive: {
+    backgroundColor: COLORS.primaryTint,
+    borderColor: COLORS.primary,
+  },
+  scopeChipText: { fontSize: 11, fontWeight: '600', color: COLORS.onSurfaceVariant },
+  scopeChipTextActive: { color: COLORS.primary, fontWeight: '700' },
   modeRow: {
     flexDirection: 'row',
-    alignSelf: 'center',
     backgroundColor: COLORS.surfaceLow,
     borderRadius: RADII.pill,
     borderWidth: 1,

@@ -36,6 +36,8 @@ export default function App() {
   const [catalogSource, setCatalogSource] = useState<'live' | 'offline'>('offline');
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [schemeId, setSchemeId] = useState<string>(FALLBACK_OFFLINE_SCHEMES[0].id);
+  const [hasExplicitSchemeSelection, setHasExplicitSchemeSelection] = useState(false);
+  const [sessionVersion, setSessionVersion] = useState(0);
   const [langIndex, setLangIndex] = useState(0);
 
   const [monetizationConfig, setMonetizationConfig] = useState<MobileMonetizationConfig>(
@@ -82,7 +84,14 @@ export default function App() {
 
   const handleSelectScheme = (id: string, destination: 'voice' | 'document' | 'report') => {
     setSchemeId(id);
+    setHasExplicitSchemeSelection(true);
     setRoute(destination);
+  };
+
+  const handleClearSession = () => {
+    setHasExplicitSchemeSelection(false);
+    setSessionVersion((v) => v + 1);
+    setSchemeId(schemes[0]?.id ?? FALLBACK_OFFLINE_SCHEMES[0].id);
   };
 
   const cycleLanguage = () => {
@@ -274,9 +283,21 @@ export default function App() {
         )}
         {route === 'voice' && (
           <VoiceScreen
+            schemes={schemes}
             activeScheme={activeScheme}
+            hasExplicitScheme={hasExplicitSchemeSelection}
+            sessionVersion={sessionVersion}
             language={activeLanguage}
             canUseLiveVoice={canUseLiveVoice}
+            onSelectVoiceScheme={(id) => {
+              if (id === 'general') {
+                setHasExplicitSchemeSelection(false);
+              } else {
+                setSchemeId(id);
+                setHasExplicitSchemeSelection(true);
+              }
+            }}
+            onClearSession={handleClearSession}
             onCheckFeatureAccess={handleCheckFeatureAccess}
             onRecordUsage={handleRecordUsage}
             strings={strings}

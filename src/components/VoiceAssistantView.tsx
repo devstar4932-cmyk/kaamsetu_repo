@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect } from 'react';
-import { Mic, Volume2, Square, Send, Loader2, AlertTriangle, Radio, Lock } from 'lucide-react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { Mic, Volume2, Square, Send, Loader2, AlertTriangle, Radio, Lock, RotateCcw } from 'lucide-react';
 import { detectSensitiveNumbers } from '../data/schemes';
 import { apiUrl } from '../utils/apiBase';
 import { formatStr, getLanguageOption, getPageStrings, getStrings } from '../data/languages';
@@ -18,7 +18,10 @@ import type { GatedFeature } from '../utils/monetization';
 
 interface VoiceAssistantViewProps {
   language: string;
+  schemes: SchemeDefinition[];
   activeScheme: SchemeDefinition;
+  hasExplicitScheme: boolean;
+  sessionVersion: number;
   evaluatedChecklist: ChecklistEvaluatedItem[];
   voiceQueriesUsed: number;
   freeVoiceQueryLimit: number;
@@ -27,6 +30,8 @@ interface VoiceAssistantViewProps {
   canUseLiveVoice?: boolean;
   canUseUnlimitedVoice?: boolean;
   liveVoiceRequiredPlan?: 'plus' | 'csc_partner';
+  onSelectVoiceScheme: (schemeId: string) => void;
+  onClearVoiceSession: () => void;
   onNavigate: (view: AppView) => void;
   onCheckFeatureAccess: (feature: GatedFeature) => boolean;
   onRecordUsage: (feature: 'voice_query') => void;
@@ -47,7 +52,10 @@ type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
 
 export function VoiceAssistantView({
   language,
+  schemes,
   activeScheme,
+  hasExplicitScheme,
+  sessionVersion,
   evaluatedChecklist,
   voiceQueriesUsed,
   freeVoiceQueryLimit,
@@ -56,6 +64,8 @@ export function VoiceAssistantView({
   canUseLiveVoice,
   canUseUnlimitedVoice,
   liveVoiceRequiredPlan,
+  onSelectVoiceScheme,
+  onClearVoiceSession,
   onNavigate,
   onCheckFeatureAccess,
   onRecordUsage,
@@ -64,11 +74,50 @@ export function VoiceAssistantView({
   const t = getStrings(language);
   const p = getPageStrings(language);
   const langOpt = getLanguageOption(language);
+  const isGeneralMode = !hasExplicitScheme;
   const remainingFreeVoice = Math.max(0, freeVoiceQueryLimit - voiceQueriesUsed);
   const liveVoiceLocked =
     canUseLiveVoice !== undefined ? !canUseLiveVoice : gateLiveVoice && !isPaidSubscriber;
   const hasUnlimitedVoice = canUseUnlimitedVoice ?? isPaidSubscriber;
   const liveVoicePlanLabel = liveVoiceRequiredPlan === 'csc_partner' ? 'CSC Partner' : 'Plus';
+
+  const getDefaultTranscript = useCallback(
+    (general: boolean) =>
+      general
+        ? isHi
+          ? 'मेरे राज्य, उम्र और योग्यता के अनुसार कौन-सी सरकारी योजनाएं उपलब्ध हैं?'
+          : 'Which Central or State government schemes fit my profile, and what documents are needed?'
+        : formatStr(p.voiceDefaultTranscriptTpl, { scheme: activeScheme.shortName }),
+    [isHi, p.voiceDefaultTranscriptTpl, activeScheme.shortName]
+  );
+
+  const getDefaultAnswer = useCallback(
+    (general: boolean) =>
+      general
+        ? isHi
+          ? 'माइक दबाकर या नीचे लिखकर अपना राज्य, उम्र, पढ़ाई या ज़रूरत बताएं — कामसेतु किसी एक योजना तक सीमित न रखकर सभी केंद्रीय और राज्य योजनाओं से सही विकल्प दिखाएगा।'
+          : `Tap the mic or type your state, age, occupation, or question in ${langOpt.label} — KaamSetu searches across all Central and State schemes instead of locking to a single scheme.`
+        : formatStr(p.voiceDefaultAnswerTpl, { scheme: activeScheme.name, lang: langOpt.label }),
+    [isHi, p.voiceDefaultAnswerTpl, activeScheme.name, langOpt.label]
+  );
+
+  const getDefaultFollowUps = useCallback(
+    (general: boolean) =>
+      general
+        ? [
+            isHi
+              ? 'मैं 23 साल का ग्रेजुएट हूं और झारखंड से हूं — मेरे लिए कौन-सी योजनाएं हैं?'
+              : 'Which Central & State schemes fit a graduate or job seeker in my state?',
+            isHi
+              ? 'मेरा बैंक खाता आधार-सीडेड (DBT) है या नहीं, कैसे जांचें?'
+              : 'How do I check if my bank account is Aadhaar-seeded for DBT?',
+            isHi
+              ? 'सरकारी योजनाओं के लिए सामान्य रूप से कौन-से कागज़ तैयार रखने चाहिए?'
+              : 'What common documents should I keep ready for government schemes?',
+          ]
+        : [p.voiceQuick1, p.voiceQuick2, p.voiceQuick3],
+    [isHi, p.voiceQuick1, p.voiceQuick2, p.voiceQuick3]
+  );
 
   const [voiceMode, setVoiceMode] = useState<'record' | 'live'>('record');
   const [liveConnecting, setLiveConnecting] = useState(false);
@@ -80,29 +129,18 @@ export function VoiceAssistantView({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isAudioLoading, setIsAudioLoading] = useState(false);
   const [hasCustomConversation, setHasCustomConversation] = useState(false);
-  const [transcript, setTranscript] = useState(() =>
-    formatStr(p.voiceDefaultTranscriptTpl, { scheme: activeScheme.shortName })
-  );
-  const [answer, setAnswer] = useState(() =>
-    formatStr(p.voiceDefaultAnswerTpl, { scheme: activeScheme.name, lang: langOpt.label })
-  );
-  const [followUps, setFollowUps] = useState<string[]>([p.voiceQuick1, p.voiceQuick2, p.voiceQuick3]);
+  const [transcript, setTranscript] = useState(() => getDefaultTranscript(isGeneralMode));
+  const [answer, setAnswer] = useState(() => getDefaultAnswer(isGeneralMode));
+  const [followUps, setFollowUps] = useState<string[]>(() => getDefaultFollowUps(isGeneralMode));
   const [typedInput, setTypedInput] = useState('');
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [privacyWarning, setPrivacyWarning] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!hasCustomConversation) {
-      setTranscript(formatStr(p.voiceDefaultTranscriptTpl, { scheme: activeScheme.shortName }));
-      setAnswer(formatStr(p.voiceDefaultAnswerTpl, { scheme: activeScheme.name, lang: langOpt.label }));
-      setFollowUps([p.voiceQuick1, p.voiceQuick2, p.voiceQuick3]);
-    }
-  }, [language, activeScheme.id, activeScheme.name, activeScheme.shortName, langOpt.label, p, hasCustomConversation]);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const activeRecordingRef = useRef<ActiveAudioRecording | null>(null);
   const liveHandleRef = useRef<LiveVoiceHandle | null>(null);
   const liveConnectAttemptRef = useRef<number>(0);
+  const lastSessionVersionRef = useRef<number>(sessionVersion);
   const timerRef = useRef<number | null>(null);
 
   const stopTimer = () => {
@@ -112,6 +150,57 @@ export function VoiceAssistantView({
     }
     setRecordingSeconds(0);
   };
+
+  const resetLocalVoiceState = useCallback(
+    (forceGeneralDefault: boolean) => {
+      stopTimer();
+      liveConnectAttemptRef.current += 1;
+      recognitionRef.current?.stop();
+      activeRecordingRef.current?.cancel();
+      activeRecordingRef.current = null;
+      liveHandleRef.current?.disconnect();
+      liveHandleRef.current = null;
+      stopSpeaking();
+      setIsListening(false);
+      setIsTranscribing(false);
+      setIsThinking(false);
+      setIsSpeaking(false);
+      setIsAudioLoading(false);
+      setLiveConnected(false);
+      setLiveConnecting(false);
+      setTypedInput('');
+      setVoiceNotice(null);
+      setPrivacyWarning(null);
+      setHasCustomConversation(false);
+      setTranscript(getDefaultTranscript(forceGeneralDefault));
+      setAnswer(getDefaultAnswer(forceGeneralDefault));
+      setFollowUps(getDefaultFollowUps(forceGeneralDefault));
+    },
+    [getDefaultTranscript, getDefaultAnswer, getDefaultFollowUps]
+  );
+
+  useEffect(() => {
+    if (sessionVersion !== lastSessionVersionRef.current) {
+      lastSessionVersionRef.current = sessionVersion;
+      resetLocalVoiceState(isGeneralMode);
+    }
+  }, [sessionVersion, isGeneralMode, resetLocalVoiceState]);
+
+  useEffect(() => {
+    if (!hasCustomConversation) {
+      setTranscript(getDefaultTranscript(isGeneralMode));
+      setAnswer(getDefaultAnswer(isGeneralMode));
+      setFollowUps(getDefaultFollowUps(isGeneralMode));
+    }
+  }, [
+    isGeneralMode,
+    language,
+    activeScheme.id,
+    hasCustomConversation,
+    getDefaultTranscript,
+    getDefaultAnswer,
+    getDefaultFollowUps,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -145,9 +234,9 @@ export function VoiceAssistantView({
     setIsThinking(true);
 
     try {
-      const checklistSummary = evaluatedChecklist
-        .map((c) => `${c.title}: ${c.status}`)
-        .join('; ');
+      const checklistSummary = isGeneralMode
+        ? ''
+        : evaluatedChecklist.map((c) => `${c.title}: ${c.status}`).join('; ');
 
       const res = await fetch(apiUrl('/api/voice-ask'), {
         method: 'POST',
@@ -155,8 +244,8 @@ export function VoiceAssistantView({
         body: JSON.stringify({
           question: clean,
           languageName: langOpt.label,
-          schemeName: activeScheme.name,
-          schemePortal: activeScheme.portalLabel,
+          schemeName: isGeneralMode ? 'General Central & State Schemes' : activeScheme.name,
+          schemePortal: isGeneralMode ? 'india.gov.in' : activeScheme.portalLabel,
           checklistSummary,
         }),
       });
@@ -303,16 +392,16 @@ export function VoiceAssistantView({
     const attemptId = ++liveConnectAttemptRef.current;
 
     try {
-      const checklistSummary = evaluatedChecklist
-        .map((c) => `${c.title}: ${c.status}`)
-        .join('; ');
+      const checklistSummary = isGeneralMode
+        ? ''
+        : evaluatedChecklist.map((c) => `${c.title}: ${c.status}`).join('; ');
       let liveInBuf = '';
       let liveOutBuf = '';
 
       const handle = await connectLiveVoiceSession(
         {
-          schemeName: activeScheme.name,
-          schemePortal: activeScheme.portalLabel,
+          schemeName: isGeneralMode ? 'General Central & State Schemes' : activeScheme.name,
+          schemePortal: isGeneralMode ? 'india.gov.in' : activeScheme.portalLabel,
           languageName: langOpt.label,
           checklistSummary,
         },
@@ -653,36 +742,87 @@ export function VoiceAssistantView({
       {/* Right Column: Spoken Answer & Status Cards (7 cols) */}
       <section className="lg:col-span-7 bg-surface-lowest border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-outline-variant">
-          <div className="flex flex-col gap-0.5">
+          <div className="flex flex-col gap-1.5 min-w-0">
             <span className="text-xs font-semibold text-primary">
-              {activeScheme.name} · {activeScheme.stateLabel}
+              {isGeneralMode
+                ? isHi
+                  ? 'सभी केंद्रीय और राज्य योजनाएं · सामान्य सहायता'
+                  : 'All Central & State Schemes · General Help'
+                : `${activeScheme.name} · ${activeScheme.stateLabel}`}
             </span>
             <h2 className="font-headline text-[22px] font-semibold text-on-surface">
               {p.voiceAnswerTitle}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={handleListenToggle}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors shrink-0 cursor-pointer ks-focus"
-          >
-            {isAudioLoading ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                <span>{p.voicePreparingAudio}</span>
-              </>
-            ) : isSpeaking ? (
-              <>
-                <Square className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{p.stopLabel}</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-4 h-4" aria-hidden="true" />
-                <span>{t.listenAnswer}</span>
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <label className="sr-only" htmlFor="voice-scheme-context">
+              {isHi ? 'योजना चुनें' : 'Scheme context'}
+            </label>
+            <select
+              id="voice-scheme-context"
+              aria-label={isHi ? 'योजना संदर्भ चुनें' : 'Scheme context for voice chat'}
+              value={isGeneralMode ? 'general' : activeScheme.id}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                if (liveConnected || liveConnecting) {
+                  liveConnectAttemptRef.current += 1;
+                  liveHandleRef.current?.disconnect();
+                  liveHandleRef.current = null;
+                  setLiveConnected(false);
+                  setLiveConnecting(false);
+                }
+                setHasCustomConversation(false);
+                setVoiceNotice(null);
+                onSelectVoiceScheme(nextId);
+              }}
+              className="max-w-[210px] px-3 py-1.5 rounded-full bg-surface-low border border-outline-variant text-xs font-semibold text-on-surface focus:border-primary focus:outline-none cursor-pointer"
+            >
+              <option value="general">
+                {isHi ? 'सभी योजनाएं (सामान्य)' : 'All Schemes (General)'}
+              </option>
+              {schemes.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.shortName} · {s.stateLabel}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                resetLocalVoiceState(true);
+                onClearVoiceSession();
+              }}
+              aria-label={isHi ? 'चैट और सत्र साफ़ करें' : 'Clear chat and reset session'}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface-low border border-outline-variant text-xs font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer ks-focus"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isHi ? 'साफ़ करें' : 'Clear'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleListenToggle}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors shrink-0 cursor-pointer ks-focus"
+            >
+              {isAudioLoading ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  <span>{p.voicePreparingAudio}</span>
+                </>
+              ) : isSpeaking ? (
+                <>
+                  <Square className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{p.stopLabel}</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-4 h-4" aria-hidden="true" />
+                  <span>{t.listenAnswer}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {privacyWarning && (
@@ -711,40 +851,63 @@ export function VoiceAssistantView({
           <p className="text-[16px] text-on-surface leading-relaxed">{answer}</p>
         )}
 
-        {/* Paper Status Cards synced with active session */}
-        <div className="grid grid-cols-1 gap-2.5">
-          {evaluatedChecklist.map((item) => (
-            <div
-              key={item.id}
-              className="p-4 rounded-[14px] bg-surface-low border border-outline-variant flex items-center justify-between gap-3"
-            >
-              <div className="flex flex-col min-w-0">
-                <span className="text-[15px] font-semibold text-on-surface leading-snug">
-                  {item.title}
-                </span>
-                <span className="text-xs font-medium text-on-surface-variant leading-relaxed">
-                  {item.detail}
-                </span>
+        {/* Paper Status Cards when a specific scheme is selected, or General Scheme Discovery panel */}
+        {isGeneralMode ? (
+          <div className="p-4 rounded-[14px] bg-surface-low border border-outline-variant flex flex-col gap-2">
+            <span className="text-sm font-semibold text-on-surface">
+              {isHi
+                ? 'कोई एक योजना तय नहीं है — सभी योजनाओं से पूछें'
+                : 'General Scheme Discovery Mode'}
+            </span>
+            <p className="text-xs text-on-surface-variant leading-relaxed">
+              {isHi
+                ? 'आपकी बातचीत किसी एक योजना से बंधी नहीं है। अपना राज्य, उम्र या पात्रता पूछें, या दस्तावेज़ जांच सूची देखने के लिए ऊपर सूची से कोई योजना चुनें।'
+                : 'Your conversation covers all Central and State schemes. Ask by age, state, or occupation — or pick a scheme from the selector above to inspect its document checklist.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5">
+            {evaluatedChecklist.map((item) => (
+              <div
+                key={item.id}
+                className="p-4 rounded-[14px] bg-surface-low border border-outline-variant flex items-center justify-between gap-3"
+              >
+                <div className="flex flex-col min-w-0">
+                  <span className="text-[15px] font-semibold text-on-surface leading-snug">
+                    {item.title}
+                  </span>
+                  <span className="text-xs font-medium text-on-surface-variant leading-relaxed">
+                    {item.detail}
+                  </span>
+                </div>
+                <StatusBadge status={item.status} language={language} compact />
               </div>
-              <StatusBadge status={item.status} language={language} compact />
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-outline-variant">
           <button
             type="button"
-            onClick={() => onNavigate('document')}
+            onClick={() => onNavigate(isGeneralMode ? 'directory' : 'document')}
             className="px-5 py-2.5 rounded-[10px] bg-surface-lowest text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer ks-focus"
           >
-            {p.voiceUploadPhoto}
+            {isGeneralMode
+              ? isHi
+                ? 'सभी योजनाएं देखें'
+                : 'Browse All Schemes'
+              : p.voiceUploadPhoto}
           </button>
           <button
             type="button"
-            onClick={() => onNavigate('report')}
+            onClick={() => onNavigate(isGeneralMode ? 'intake' : 'report')}
             className="px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
           >
-            {p.voiceOpenReport}
+            {isGeneralMode
+              ? isHi
+                ? 'पात्रता जांच शुरू करें'
+                : 'Check Scheme Readiness'
+              : p.voiceOpenReport}
           </button>
         </div>
       </section>

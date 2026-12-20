@@ -111,6 +111,8 @@ export default function App() {
     }
   });
   const [activeSchemeId, setActiveSchemeId] = useState('pm_kisan');
+  const [hasExplicitSchemeSelection, setHasExplicitSchemeSelection] = useState(false);
+  const [sessionVersion, setSessionVersion] = useState(0);
   const [directoryInitialQuery, setDirectoryInitialQuery] = useState('');
   const [answersByScheme, setAnswersByScheme] = useState<Record<string, Record<string, number>>>({});
   const [docByScheme, setDocByScheme] = useState<Record<string, UploadedDocumentState | null>>({});
@@ -440,11 +442,13 @@ export default function App() {
 
   const handleSelectScheme = useCallback((schemeId: string) => {
     setActiveSchemeId(schemeId);
+    setHasExplicitSchemeSelection(true);
   }, []);
 
   const handleSelectSchemeAndPrepare = useCallback(
     (schemeId: string, destination: AppView = 'intake') => {
       setActiveSchemeId(schemeId);
+      setHasExplicitSchemeSelection(true);
       setCurrentView(destination);
     },
     []
@@ -458,6 +462,7 @@ export default function App() {
   const handleAnswerChange = useCallback(
     (questionId: string, optionIndex: number) => {
       if (!activeScheme) return;
+      setHasExplicitSchemeSelection(true);
       setAnswersByScheme((prev) => ({
         ...prev,
         [activeScheme.id]: {
@@ -472,6 +477,7 @@ export default function App() {
   const handleSetDoc = useCallback(
     (doc: UploadedDocumentState | null) => {
       if (!activeScheme) return;
+      if (doc) setHasExplicitSchemeSelection(true);
       setDocByScheme((prev) => ({ ...prev, [activeScheme.id]: doc }));
     },
     [activeScheme]
@@ -498,6 +504,7 @@ export default function App() {
   const handleLoadDocFromVault = useCallback(
     (saved: SavedDocumentRecord) => {
       if (!activeScheme) return;
+      setHasExplicitSchemeSelection(true);
       setDocByScheme((prev) => ({
         ...prev,
         [activeScheme.id]: hydrateUploadedDocFromVault(saved),
@@ -583,20 +590,27 @@ export default function App() {
   );
 
   const handleClearSession = useCallback(() => {
-    if (!activeScheme) return;
-    setAnswersByScheme((prev) => ({ ...prev, [activeScheme.id]: {} }));
-    setDocByScheme((prev) => ({ ...prev, [activeScheme.id]: null }));
-    setChatByScheme((prev) => ({ ...prev, [activeScheme.id]: [] }));
-    if (authUser?.emailVerified) {
+    setAnswersByScheme({});
+    setDocByScheme({});
+    setChatByScheme({});
+    setHasExplicitSchemeSelection(false);
+    setSessionVersion((v) => v + 1);
+    const defaultScheme = schemes.find((s) => s.id === 'pm_kisan') ?? schemes[0];
+    if (defaultScheme) {
+      setActiveSchemeId(defaultScheme.id);
+    }
+    if (authUser?.emailVerified && activeScheme) {
       void deleteUserSessionFromFirestore(activeScheme.id).catch(() => {});
     }
-  }, [activeScheme, authUser]);
+  }, [activeScheme, authUser, schemes]);
 
   const handleStartNewCheck = useCallback(() => {
-    if (!activeScheme) return;
-    setAnswersByScheme((prev) => ({ ...prev, [activeScheme.id]: {} }));
-    setDocByScheme((prev) => ({ ...prev, [activeScheme.id]: null }));
-    if (authUser?.emailVerified) {
+    setAnswersByScheme({});
+    setDocByScheme({});
+    setChatByScheme({});
+    setHasExplicitSchemeSelection(false);
+    setSessionVersion((v) => v + 1);
+    if (authUser?.emailVerified && activeScheme) {
       void deleteUserSessionFromFirestore(activeScheme.id).catch(() => {});
     }
     setCurrentView('intake');
@@ -813,7 +827,10 @@ export default function App() {
         return (
           <VoiceAssistantView
             language={language}
+            schemes={schemes}
             activeScheme={activeScheme}
+            hasExplicitScheme={hasExplicitSchemeSelection}
+            sessionVersion={sessionVersion}
             evaluatedChecklist={evaluatedChecklist}
             voiceQueriesUsed={subscription.voiceQueriesUsed}
             freeVoiceQueryLimit={monetizationConfig.freeVoiceQueryLimit}
@@ -822,6 +839,15 @@ export default function App() {
             canUseLiveVoice={liveDecision.allowed}
             canUseUnlimitedVoice={voiceDecision.allowed && voiceDecision.remaining === null}
             liveVoiceRequiredPlan={liveDecision.requiredPlan}
+            onSelectVoiceScheme={(id) => {
+              if (id === 'general') {
+                setHasExplicitSchemeSelection(false);
+              } else {
+                setActiveSchemeId(id);
+                setHasExplicitSchemeSelection(true);
+              }
+            }}
+            onClearVoiceSession={handleClearSession}
             onNavigate={navigate}
             onCheckFeatureAccess={handleCheckFeatureAccess}
             onRecordUsage={handleRecordUsage}
