@@ -36,9 +36,9 @@ import {
   activateSubscriptionCheckout,
   downgradeToFreePlan,
   loadGuestSubscription,
-  loadUserSubscription,
   saveGuestSubscription,
   saveUserSubscription,
+  subscribeToUserSubscription,
   upsertUserAnalyticsProfile,
 } from './utils/adminStore';
 import {
@@ -127,6 +127,8 @@ export default function App() {
 
   const saveTimerRef = useRef<number | null>(null);
   const persistedSessionIdsRef = useRef<Set<string>>(new Set());
+  const subscriptionRef = useRef<UserSubscriptionState>(subscription);
+  subscriptionRef.current = subscription;
 
   const hydrateSchemeSelection = useCallback((loaded: SchemeDefinition[]) => {
     setSchemes(loaded);
@@ -187,7 +189,7 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // 2. Firebase Auth listener + User Subscription hydration
+  // 2. Firebase Auth listener + User Contact & Vault hydration
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
@@ -200,9 +202,6 @@ export default function App() {
       }
 
       if (user.emailVerified) {
-        void loadUserSubscription(user.uid)
-          .then((sub) => setSubscription(sub))
-          .catch(() => setSubscription(loadGuestSubscription()));
         void loadUserPrivateContact(user.uid)
           .then((c) => setUserContact(c))
           .catch(() =>
@@ -220,6 +219,15 @@ export default function App() {
     });
     return unsubscribe;
   }, []);
+
+  // 2b. Live Firestore subscription listener so upgrades/downgrades & Admin plan grants apply immediately in-window
+  useEffect(() => {
+    if (!authReady || !authUser?.uid || !authUser.emailVerified) return;
+    return subscribeToUserSubscription(authUser.uid, (sub) => {
+      subscriptionRef.current = sub;
+      setSubscription(sub);
+    });
+  }, [authReady, authUser?.uid, authUser?.emailVerified]);
 
   useEffect(() => {
     if (!authReady || !authUser || !authUser.emailVerified) {
@@ -465,34 +473,39 @@ export default function App() {
         verifiedTxId: params.verifiedTxId,
         verifiedAmountInr: params.verifiedAmountInr,
         config: monetizationConfig,
-        currentSub: subscription,
+        currentSub: subscriptionRef.current,
         language,
         lastSchemeId: activeScheme?.id || 'pm_kisan',
         lastSchemeName: activeScheme?.name || 'PM-KISAN Samman Nidhi',
       });
-      setSubscription(res.subscription);
+      const nextSub = { ...res.subscription };
+      subscriptionRef.current = nextSub;
+      setSubscription(nextSub);
       setPaywallReason(null);
       return { txId: res.txId };
     },
-    [monetizationConfig, subscription, language, activeScheme]
+    [monetizationConfig, language, activeScheme]
   );
 
   const handleDowngradeToFree = useCallback(async () => {
     if (!authUser?.emailVerified) return;
     const next = await downgradeToFreePlan({
-      currentSub: subscription,
+      currentSub: subscriptionRef.current,
       language,
       lastSchemeId: activeScheme?.id || 'pm_kisan',
       lastSchemeName: activeScheme?.name || 'PM-KISAN Samman Nidhi',
     });
-    setSubscription(next);
-  }, [authUser, subscription, language, activeScheme]);
+    const nextSub = { ...next };
+    subscriptionRef.current = nextSub;
+    setSubscription(nextSub);
+  }, [authUser, language, activeScheme]);
 
   const handleSaveContact = useCallback(
     async (params: { mobileNumber: string; smsOptIn: boolean; emailOptIn?: boolean }) => {
       if (!authUser?.emailVerified) {
         throw new Error('Please sign in with Google first.');
       }
+      const currentSub = subscriptionRef.current;
       const saved = await saveUserPrivateContact({
         uid: authUser.uid,
         email: authUser.email || undefined,
@@ -500,20 +513,20 @@ export default function App() {
         smsOptIn: params.smsOptIn,
         emailOptIn: params.emailOptIn,
         analyticsContext: {
-          planId: subscription.planId,
+          planId: currentSub.planId,
           language,
           lastSchemeId: activeScheme?.id || 'pm_kisan',
           lastSchemeName: activeScheme?.name || 'PM-KISAN Samman Nidhi',
-          docScansCount: subscription.docScansUsed,
-          voiceQueriesCount: subscription.voiceQueriesUsed,
-          officialChecksCount: subscription.officialChecksUsed,
+          docScansCount: currentSub.docScansUsed,
+          voiceQueriesCount: currentSub.voiceQueriesUsed,
+          officialChecksCount: currentSub.officialChecksUsed,
           sessionsCount: Math.max(1, Object.keys(answersByScheme).length),
         },
       });
       setUserContact(saved);
       return saved;
     },
-    [authUser, subscription, language, activeScheme, answersByScheme]
+    [authUser, language, activeScheme, answersByScheme]
   );
 
   const handleSelectScheme = useCallback((schemeId: string) => {

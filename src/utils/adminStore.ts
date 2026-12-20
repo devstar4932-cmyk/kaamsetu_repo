@@ -1,9 +1,11 @@
 import {
   doc,
   getDoc,
+  onSnapshot,
   serverTimestamp,
   setDoc,
   updateDoc,
+  type DocumentData,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -104,42 +106,66 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
   }
 }
 
+export function parseSubscriptionDocData(d?: DocumentData): UserSubscriptionState {
+  if (!d) return createDefaultSubscription();
+  const planId: PlanId =
+    d.planId === 'plus' || d.planId === 'csc_partner' ? d.planId : 'free';
+  const billingCycle: BillingCycle = d.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+  const status = d.status === 'cancelled' ? 'cancelled' : 'active';
+  const paymentMode: PaymentMode =
+    d.paymentMode === 'razorpay' ||
+    d.paymentMode === 'test_upi' ||
+    d.paymentMode === 'test_card' ||
+    d.paymentMode === 'admin_grant'
+      ? d.paymentMode
+      : 'free';
+
+  return normalizeSubscriptionForMonth({
+    planId,
+    billingCycle,
+    status,
+    amountInr: Math.max(0, Math.round(Number(d.amountInr) || 0)),
+    paymentMode,
+    docScansUsed: Math.max(0, Math.round(Number(d.docScansUsed) || 0)),
+    voiceQueriesUsed: Math.max(0, Math.round(Number(d.voiceQueriesUsed) || 0)),
+    officialChecksUsed: Math.max(0, Math.round(Number(d.officialChecksUsed) || 0)),
+    usageMonth:
+      typeof d.usageMonth === 'string' && /^\d{4}-\d{2}$/.test(d.usageMonth)
+        ? d.usageMonth
+        : getCurrentUsageMonth(),
+  });
+}
 
 export async function loadUserSubscription(uid: string): Promise<UserSubscriptionState> {
   const path = `users/${uid}/subscription/current`;
   try {
     const snap = await getDoc(doc(db, 'users', uid, 'subscription', 'current'));
     if (!snap.exists()) return createDefaultSubscription();
-    const d = snap.data();
-    const planId: PlanId =
-      d.planId === 'plus' || d.planId === 'csc_partner' ? d.planId : 'free';
-    const billingCycle: BillingCycle = d.billingCycle === 'yearly' ? 'yearly' : 'monthly';
-    const status = d.status === 'cancelled' ? 'cancelled' : 'active';
-    const paymentMode: PaymentMode =
-      d.paymentMode === 'razorpay' ||
-      d.paymentMode === 'test_upi' ||
-      d.paymentMode === 'test_card' ||
-      d.paymentMode === 'admin_grant'
-        ? d.paymentMode
-        : 'free';
-
-    return normalizeSubscriptionForMonth({
-      planId,
-      billingCycle,
-      status,
-      amountInr: Math.max(0, Math.round(Number(d.amountInr) || 0)),
-      paymentMode,
-      docScansUsed: Math.max(0, Math.round(Number(d.docScansUsed) || 0)),
-      voiceQueriesUsed: Math.max(0, Math.round(Number(d.voiceQueriesUsed) || 0)),
-      officialChecksUsed: Math.max(0, Math.round(Number(d.officialChecksUsed) || 0)),
-      usageMonth:
-        typeof d.usageMonth === 'string' && /^\d{4}-\d{2}$/.test(d.usageMonth)
-          ? d.usageMonth
-          : getCurrentUsageMonth(),
-    });
+    return parseSubscriptionDocData(snap.data());
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export function subscribeToUserSubscription(
+  uid: string,
+  onNext: (sub: UserSubscriptionState) => void
+): () => void {
+  const path = `users/${uid}/subscription/current`;
+  const ref = doc(db, 'users', uid, 'subscription', 'current');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      onNext(snap.exists() ? parseSubscriptionDocData(snap.data()) : createDefaultSubscription());
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch {
+        // Structured error already logged by handleFirestoreError
+      }
+    }
+  );
 }
 
 export async function saveUserSubscription(

@@ -1924,6 +1924,24 @@ async function startServer() {
     }
   });
 
+  const adminDistDir = path.resolve(__dirname, 'admin-web', 'dist');
+  if (!apiOnlyMode && fs.existsSync(path.join(adminDistDir, 'index.html'))) {
+    app.use('/admin', (req: Request, res: Response, next) => {
+      const cleanPath = req.originalUrl.split('?')[0];
+      if (cleanPath === '/admin') {
+        const queryIdx = req.originalUrl.indexOf('?');
+        const suffix = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : '';
+        res.redirect(301, `/admin/${suffix}`);
+        return;
+      }
+      next();
+    });
+    app.use('/admin', express.static(adminDistDir, { index: 'index.html' }));
+    app.get('/admin/*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(adminDistDir, 'index.html'));
+    });
+  }
+
   if (apiOnlyMode) {
     app.use((_req: Request, res: Response) => {
       res.status(404).json({

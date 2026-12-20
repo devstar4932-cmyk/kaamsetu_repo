@@ -30,6 +30,7 @@ async function resolveAdminProxyTarget(): Promise<string> {
 export default defineConfig(async (): Promise<UserConfig> => {
   const apiTarget = await resolveAdminProxyTarget();
   return {
+    base: './',
     plugins: [react(), tailwindcss()],
     server: {
       port: 3001,

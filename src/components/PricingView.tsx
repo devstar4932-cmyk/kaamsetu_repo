@@ -116,6 +116,9 @@ export function PricingView({
   }, []);
 
   const paidActive = isPaidPlan(subscription);
+  const isPlusActive = subscription.planId === 'plus' && paidActive;
+  const isCscActive = subscription.planId === 'csc_partner' && paidActive;
+  const isFreeActive = !paidActive || subscription.planId === 'free';
   const plusPrice = getPlanPriceInr('plus', cycle, config);
   const cscPrice = getPlanPriceInr('csc_partner', cycle, config);
   const cycleLabel = cycle === 'yearly' ? s.perYear : s.perMonth;
@@ -173,7 +176,8 @@ export function PricingView({
 
   const handleConfirmCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!checkoutPlan || submitting) return;
+    const activatedPlan = checkoutPlan;
+    if (!activatedPlan || submitting) return;
     if (!isSignedIn) {
       await onSignIn();
       return;
@@ -223,7 +227,7 @@ export function PricingView({
       if (gatewayConfig.liveMode) {
         // Production Razorpay flow: server-authoritative order -> Razorpay Checkout -> server HMAC verify -> async email + SMS
         const order = await createPaymentOrder({
-          planId: checkoutPlan,
+          planId: activatedPlan,
           billingCycle: cycle,
           userId,
           userEmail,
@@ -238,7 +242,7 @@ export function PricingView({
           amountPaise: order.amountPaise,
           currency: order.currency,
           merchantName: order.merchantName,
-          description: `${checkoutPlan === 'plus' ? s.plusTitle : s.cscTitle} (${cycle})`,
+          description: `${activatedPlan === 'plus' ? s.plusTitle : s.cscTitle} (${cycle})`,
           userName,
           userEmail,
         });
@@ -247,7 +251,7 @@ export function PricingView({
           orderId: rzpRes.razorpay_order_id,
           paymentId: rzpRes.razorpay_payment_id,
           signature: rzpRes.razorpay_signature,
-          planId: checkoutPlan,
+          planId: activatedPlan,
           billingCycle: cycle,
           paymentMode: 'razorpay',
           userEmail,
@@ -264,7 +268,7 @@ export function PricingView({
         // Sandbox preview flow: still calls order + verify to trigger the async email + SMS dispatchers
         try {
           const order = await createPaymentOrder({
-            planId: checkoutPlan,
+            planId: activatedPlan,
             billingCycle: cycle,
             userId,
             userEmail,
@@ -273,7 +277,7 @@ export function PricingView({
           const verified = await verifyPaymentOrder({
             mode: 'sandbox',
             orderId: order.orderId,
-            planId: checkoutPlan,
+            planId: activatedPlan,
             billingCycle: cycle,
             paymentMode,
             userEmail,
@@ -291,7 +295,7 @@ export function PricingView({
       }
 
       const res = await onActivatePlan({
-        planId: checkoutPlan,
+        planId: activatedPlan,
         billingCycle: cycle,
         paymentMode: resolvedMode,
         verifiedTxId,
@@ -300,7 +304,7 @@ export function PricingView({
       setCheckoutPlan(null);
       setUpiId('');
       const baseReceipt = formatStr(s.activatedReceiptTpl, {
-        plan: checkoutPlan === 'plus' ? s.plusTitle : s.cscTitle,
+        plan: activatedPlan === 'plus' ? s.plusTitle : s.cscTitle,
         txId: res.txId,
       });
       const channels: string[] = [];
@@ -313,6 +317,7 @@ export function PricingView({
       setReceiptMsg(
         channels.length > 0 ? `${baseReceipt} (${channels.join(' · ')})` : baseReceipt
       );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to activate subscription.');
     } finally {
@@ -546,10 +551,21 @@ export function PricingView({
       {/* 3 Plan Cards */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
         {/* Tier 1: Free Citizen */}
-        <article className="bg-surface-lowest border border-outline-variant rounded-[20px] p-6 flex flex-col justify-between gap-6">
+        <article
+          className={`bg-surface-lowest rounded-[20px] p-6 flex flex-col justify-between gap-6 ${
+            isFreeActive ? 'border border-outline-variant' : 'border border-outline-variant'
+          }`}
+        >
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <span className="text-xs font-semibold text-on-surface-variant">{s.freeTag}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-on-surface-variant">{s.freeTag}</span>
+                {isFreeActive && (
+                  <span className="text-[11px] font-mono font-semibold text-on-surface-variant">
+                    {s.currentPlanBtn}
+                  </span>
+                )}
+              </div>
               <h2 className="font-headline text-[21px] font-semibold text-on-surface">
                 {s.freeTitle}
               </h2>
@@ -600,21 +616,34 @@ export function PricingView({
 
           <button
             type="button"
-            disabled={subscription.planId === 'free'}
+            disabled={isFreeActive}
             onClick={() => void handleDowngrade()}
             className="w-full px-4 py-2.5 rounded-[10px] border border-outline-variant bg-surface-low text-on-surface text-xs font-semibold hover:bg-surface-container disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
           >
-            {subscription.planId === 'free' ? s.currentPlanBtn : s.useFreePlanBtn}
+            {isFreeActive ? s.currentPlanBtn : s.useFreePlanBtn}
           </button>
         </article>
 
-        {/* Tier 2: KaamSetu Plus (Primary Highlight) */}
-        <article className="bg-surface-lowest border-2 border-primary rounded-[20px] p-6 flex flex-col justify-between gap-6">
+        {/* Tier 2: KaamSetu Plus */}
+        <article
+          className={`bg-surface-lowest rounded-[20px] p-6 flex flex-col justify-between gap-6 ${
+            isPlusActive || isFreeActive
+              ? 'border-2 border-primary'
+              : 'border border-outline-variant'
+          }`}
+        >
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <span className="text-xs font-semibold text-primary">
-                {s.plusTag}
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-primary">
+                  {s.plusTag}
+                </span>
+                {isPlusActive && (
+                  <span className="text-[11px] font-mono font-semibold text-primary">
+                    {s.activePlanBtn}
+                  </span>
+                )}
+              </div>
               <h2 className="font-headline text-[21px] font-semibold text-on-surface">
                 {s.plusTitle}
               </h2>
@@ -645,13 +674,13 @@ export function PricingView({
 
           <button
             type="button"
-            disabled={subscription.planId === 'plus' && paidActive}
+            disabled={isPlusActive}
             onClick={() => openCheckout('plus')}
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap ks-focus"
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>
-              {subscription.planId === 'plus' && paidActive
+              {isPlusActive
                 ? s.activePlanBtn
                 : formatStr(s.upgradePlusBtnTpl, { price: plusPrice })}
             </span>
@@ -659,12 +688,23 @@ export function PricingView({
         </article>
 
         {/* Tier 3: CSC / Jan Seva Partner */}
-        <article className="bg-surface-lowest border border-outline-variant rounded-[20px] p-6 flex flex-col justify-between gap-6">
+        <article
+          className={`bg-surface-lowest rounded-[20px] p-6 flex flex-col justify-between gap-6 ${
+            isCscActive ? 'border-2 border-primary' : 'border border-outline-variant'
+          }`}
+        >
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <span className="text-xs font-semibold text-secondary">
-                {s.cscTag}
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-secondary">
+                  {s.cscTag}
+                </span>
+                {isCscActive && (
+                  <span className="text-[11px] font-mono font-semibold text-primary">
+                    {s.activePartnerBtn}
+                  </span>
+                )}
+              </div>
               <h2 className="font-headline text-[21px] font-semibold text-on-surface">
                 {s.cscTitle}
               </h2>
@@ -695,11 +735,11 @@ export function PricingView({
 
           <button
             type="button"
-            disabled={subscription.planId === 'csc_partner' && paidActive}
+            disabled={isCscActive}
             onClick={() => openCheckout('csc_partner')}
             className="w-full px-4 py-2.5 rounded-[10px] bg-on-surface text-surface-lowest text-xs font-semibold hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer whitespace-nowrap ks-focus"
           >
-            {subscription.planId === 'csc_partner' && paidActive
+            {isCscActive
               ? s.activePartnerBtn
               : formatStr(s.activateCscBtnTpl, { price: cscPrice })}
           </button>

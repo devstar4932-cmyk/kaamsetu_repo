@@ -37,7 +37,14 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { fetchAdminApi, getApiBaseUrl, getCitizenAppUrl } from './api';
+import {
+  fetchAdminApi,
+  getApiBaseUrl,
+  getCitizenAppUrl,
+  getCustomApiBaseUrl,
+  normalizeApiOrigin,
+  setCustomApiBaseUrl,
+} from './api';
 import { formatAdminAuthError, type AdminAuthErrorInfo } from './authErrors';
 import { auth, firebaseProjectId, googleProvider } from './firebase';
 import {
@@ -186,8 +193,17 @@ export default function App() {
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [customApiDraft, setCustomApiDraft] = useState<string>(() => getCustomApiBaseUrl());
+  const [editingApiBase, setEditingApiBase] = useState(false);
+  const [apiBaseFeedback, setApiBaseFeedback] = useState<string | null>(null);
 
-  const apiBaseLabel = getApiBaseUrl() || 'Same Origin';
+  const activeCustomApi = getCustomApiBaseUrl();
+  const apiBaseLabel =
+    activeCustomApi ||
+    getApiBaseUrl() ||
+    (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')
+      ? 'Same Origin (/api)'
+      : 'Same Origin / Auto');
   const citizenAppUrl = getCitizenAppUrl();
 
   useEffect(() => {
@@ -701,6 +717,7 @@ export default function App() {
   const handleSyncAllDataEngines = async () => {
     setSyncingDataProviders(true);
     setDataProviderFeedback(null);
+    let firestoreSaved = false;
     try {
       const nextNonce = generateAdminSyncNonce();
       const normalizedServices = normalizePlanServices(draftConfig.planServices, draftConfig);
@@ -711,6 +728,9 @@ export default function App() {
         dataSyncNonce: nextNonce,
       };
       await saveMonetizationConfig(nextPayload);
+      firestoreSaved = true;
+      setDraftConfig(nextPayload);
+      setMonetizationConfig(nextPayload);
       const syncRes = await syncAllDataProviders({
         mode: nextPayload.dataProviderMode ?? 'auto',
         cacheTtlMinutes: nextPayload.dataCacheTtlMinutes ?? 360,
@@ -720,20 +740,54 @@ export default function App() {
         config: nextPayload as unknown as Record<string, unknown>,
       });
       setDataProviderStatus(syncRes.status);
-      setDraftConfig(nextPayload);
-      setMonetizationConfig(nextPayload);
       setDataProviderFeedback({
         type: 'success',
         message: `Synced ${syncRes.schemeCount} schemes & ${syncRes.vectorCount} vectors across In-Memory RAM${syncRes.postgresSynced ? ', PostgreSQL + pgvector' : ''}, and Firestore (${syncRes.status.activeSource} active · nonce ${syncRes.syncNonce}).`,
       });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to sync data engines.';
       setDataProviderFeedback({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Unable to sync data engines.',
+        message: firestoreSaved
+          ? `Settings saved to Cloud Firestore, but backend RAM/PostgreSQL sync failed: ${msg}`
+          : msg,
       });
     } finally {
       setSyncingDataProviders(false);
     }
+  };
+
+  const handleSaveCustomApiUrl = (rawInput?: string) => {
+    const raw = (rawInput ?? customApiDraft).trim();
+    if (!raw) {
+      setCustomApiBaseUrl('');
+      setCustomApiDraft('');
+      setApiBaseFeedback(null);
+      setEditingApiBase(false);
+      setDataProviderFeedback(null);
+      void refreshAllAdminData();
+      return;
+    }
+    const normalized = normalizeApiOrigin(raw);
+    if (!normalized) {
+      setApiBaseFeedback('Enter an http:// or https:// origin without a path (e.g. http://localhost:3000).');
+      return;
+    }
+    setCustomApiBaseUrl(normalized);
+    setCustomApiDraft(normalized);
+    setApiBaseFeedback(null);
+    setEditingApiBase(false);
+    setDataProviderFeedback(null);
+    void refreshAllAdminData();
+  };
+
+  const handleResetCustomApiUrl = () => {
+    setCustomApiBaseUrl('');
+    setCustomApiDraft('');
+    setApiBaseFeedback(null);
+    setEditingApiBase(false);
+    setDataProviderFeedback(null);
+    void refreshAllAdminData();
   };
 
   const handleToggleSchemeVisibility = async (scheme: SchemeDefinition) => {
@@ -1005,12 +1059,61 @@ export default function App() {
         </div>
 
         <div className="p-4 border-t border-outline-variant flex flex-col gap-2.5">
-          <div className="text-[11px] text-on-surface-variant flex items-center gap-1.5 px-1 truncate">
-            <Server className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="font-mono truncate" title={`Backend API: ${apiBaseLabel}`}>
-              {apiBaseLabel}
-            </span>
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="text-[11px] text-on-surface-variant flex items-center gap-1.5 min-w-0">
+              <Server className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="font-mono truncate" title={`Backend API: ${apiBaseLabel}`}>
+                {apiBaseLabel}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCustomApiDraft(getCustomApiBaseUrl());
+                setApiBaseFeedback(null);
+                setEditingApiBase((prev) => !prev);
+              }}
+              className="text-[11px] font-semibold text-primary hover:underline shrink-0 cursor-pointer"
+            >
+              {editingApiBase ? 'Close' : activeCustomApi ? 'Edit URL' : 'Set URL'}
+            </button>
           </div>
+
+          {editingApiBase && (
+            <div className="rounded-[10px] border border-outline-variant bg-surface-low p-2.5 flex flex-col gap-2">
+              <input
+                type="url"
+                value={customApiDraft}
+                onChange={(e) => {
+                  setCustomApiDraft(e.target.value);
+                  setApiBaseFeedback(null);
+                }}
+                placeholder="https://your-backend.run.app"
+                aria-label="Backend API Base URL"
+                className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-[11px] font-mono text-on-surface focus:border-primary focus:outline-none"
+              />
+              {apiBaseFeedback && (
+                <p className="text-[10px] text-on-warning-container leading-snug">{apiBaseFeedback}</p>
+              )}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleSaveCustomApiUrl()}
+                  className="flex-1 px-2.5 py-1 rounded-[7px] bg-primary text-on-primary text-[11px] font-semibold hover:bg-primary-container cursor-pointer"
+                >
+                  Apply URL
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetCustomApiUrl}
+                  className="px-2.5 py-1 rounded-[7px] border border-outline-variant bg-surface-lowest text-[11px] font-semibold text-on-surface-variant hover:text-on-surface cursor-pointer"
+                >
+                  Auto
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="text-[11px] text-on-surface-variant truncate px-1">{authUser.email}</div>
           <div className="flex items-center gap-2">
             {citizenAppUrl && (
@@ -2350,13 +2453,41 @@ export default function App() {
 
                 {dataProviderFeedback && (
                   <div
-                    className={`rounded-[12px] px-4 py-2.5 text-xs border ${
+                    className={`rounded-[12px] px-4 py-3 text-xs border flex flex-col gap-2 ${
                       dataProviderFeedback.type === 'success'
                         ? 'bg-success-container/60 border-primary/25 text-on-surface'
                         : 'bg-warning-container/60 border-outline-variant text-on-warning-container'
                     }`}
                   >
-                    {dataProviderFeedback.message}
+                    <span>{dataProviderFeedback.message}</span>
+                    {dataProviderFeedback.type === 'error' &&
+                      /unreachable|failed to fetch/i.test(dataProviderFeedback.message) && (
+                        <div className="flex flex-col gap-1.5 pt-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="url"
+                              value={customApiDraft}
+                              onChange={(e) => {
+                                setCustomApiDraft(e.target.value);
+                                setApiBaseFeedback(null);
+                              }}
+                              placeholder="https://your-backend-url.run.app or http://localhost:3000"
+                              aria-label="Override Backend API URL"
+                              className="flex-1 min-w-[220px] px-3 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs font-mono text-on-surface focus:border-primary focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveCustomApiUrl()}
+                              className="px-3 py-1.5 rounded-[8px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer whitespace-nowrap"
+                            >
+                              Connect &amp; Retry
+                            </button>
+                          </div>
+                          {apiBaseFeedback && (
+                            <p className="text-[11px] text-on-warning-container">{apiBaseFeedback}</p>
+                          )}
+                        </div>
+                      )}
                   </div>
                 )}
 

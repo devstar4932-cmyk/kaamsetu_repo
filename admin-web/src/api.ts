@@ -1,16 +1,49 @@
-function normalizeOrigin(raw?: string): string {
-  const trimmed = (raw || '').trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
-  if (/^https?:\/\/[^/\s]+/i.test(trimmed)) {
-    return trimmed;
+const CUSTOM_API_BASE_KEY = 'kaamsetu_admin_api_base';
+
+export function normalizeApiOrigin(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || !/^https?:\/\//i.test(trimmed)) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
   }
-  return '';
 }
 
 let cachedResolvedBase: string | null = null;
 
+export function getCustomApiBaseUrl(): string {
+  try {
+    if (typeof window === 'undefined') return '';
+    return normalizeApiOrigin(window.localStorage.getItem(CUSTOM_API_BASE_KEY) || '');
+  } catch {
+    return '';
+  }
+}
+
+export function setCustomApiBaseUrl(rawUrl: string): string {
+  const normalized = normalizeApiOrigin(rawUrl);
+  cachedResolvedBase = null;
+  try {
+    if (typeof window !== 'undefined') {
+      if (normalized) {
+        window.localStorage.setItem(CUSTOM_API_BASE_KEY, normalized);
+      } else {
+        window.localStorage.removeItem(CUSTOM_API_BASE_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return normalized;
+}
+
 export function getApiBaseUrl(): string {
-  const envUrl = normalizeOrigin(import.meta.env?.VITE_API_BASE_URL);
+  const customUrl = getCustomApiBaseUrl();
+  if (customUrl) return customUrl;
+  const envUrl = normalizeApiOrigin(import.meta.env?.VITE_API_BASE_URL);
   if (envUrl) return envUrl;
   if (cachedResolvedBase !== null) return cachedResolvedBase;
   return '';
@@ -23,15 +56,23 @@ export function apiUrl(path: string, baseOverride?: string): string {
 }
 
 export function getApiCandidateBases(): string[] {
-  const envUrl = normalizeOrigin(import.meta.env?.VITE_API_BASE_URL);
+  const customUrl = getCustomApiBaseUrl();
+  if (customUrl) return [customUrl];
+
+  const envUrl = normalizeApiOrigin(import.meta.env?.VITE_API_BASE_URL);
   if (envUrl) return [envUrl];
 
   const candidates: string[] = [];
   if (cachedResolvedBase) {
     candidates.push(cachedResolvedBase);
   }
-  // Prefer same-origin (/api proxy in Vite or Nginx/Express reverse proxy) first
+  // Prefer same-origin (/api proxy in Vite or unified Express /admin mount) first
   candidates.push('');
+
+  const citizenEnvUrl = normalizeApiOrigin(import.meta.env?.VITE_CITIZEN_APP_URL);
+  if (citizenEnvUrl) {
+    candidates.push(citizenEnvUrl);
+  }
 
   if (typeof window !== 'undefined') {
     const { protocol, hostname, port } = window.location;
@@ -65,7 +106,6 @@ export async function fetchAdminApi(path: string, init?: RequestInit): Promise<R
     try {
       const res = await fetch(url, init);
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      // If same-origin static fallback returned SPA HTML or Vite proxy returned 502/504/404, try next candidate
       const isStaticHtmlFallback =
         base === '' &&
         contentType.includes('text/html') &&
@@ -94,15 +134,20 @@ export async function fetchAdminApi(path: string, init?: RequestInit): Promise<R
   const triedList = bases.map((b) => b || 'same-origin (/api)').join(', ');
   const detail = lastNetworkErr instanceof Error ? lastNetworkErr.message : 'Network error';
   throw new Error(
-    `Backend API unreachable (${detail}). Tried: ${triedList}. Start the KaamSetu backend on port 3000 or 8080, or set VITE_API_BASE_URL.`
+    `Backend API unreachable (${detail}). Tried: ${triedList}. Set your Backend URL in the left sidebar (or open /admin on your backend server).`
   );
 }
 
 export function getCitizenAppUrl(): string {
-  const envUrl = normalizeOrigin(import.meta.env?.VITE_CITIZEN_APP_URL);
+  const envUrl = normalizeApiOrigin(import.meta.env?.VITE_CITIZEN_APP_URL);
   if (envUrl) return envUrl;
-  if (typeof window !== 'undefined' && window.location.port === '3001') {
-    return `${window.location.protocol}//${window.location.hostname}:3000`;
+  if (typeof window !== 'undefined') {
+    if (window.location.pathname.startsWith('/admin')) {
+      return window.location.origin;
+    }
+    if (window.location.port === '3001') {
+      return `${window.location.protocol}//${window.location.hostname}:3000`;
+    }
   }
   return '';
 }
