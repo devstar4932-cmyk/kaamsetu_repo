@@ -18,6 +18,14 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+# Load local .env if present (without overwriting already-exported shell variables)
+if [[ -f "$ROOT_DIR/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$ROOT_DIR/.env"
+  set +a
+fi
+
 export GCP_PROJECT_ID="${GCP_PROJECT_ID:-geminisprints26pnq-4932}"
 export FIRESTORE_DATABASE_ID="${FIRESTORE_DATABASE_ID:-ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00}"
 export SPRING_BOOT_URL="http://127.0.0.1:8080"
@@ -153,6 +161,15 @@ else
   echo "❌ Need Java 21 + Maven OR Docker to start backend-springboot."
   exit 1
 fi
+
+echo "⏳ Waiting for Email Notification Microservice (http://127.0.0.1:8081/health)..."
+for _ in $(seq 1 25); do
+  if curl -fsS http://127.0.0.1:8081/health >/dev/null 2>&1; then
+    echo "✅ Email Notification Microservice is healthy!"
+    break
+  fi
+  sleep 2
+done
 
 echo "⏳ Waiting for Spring Boot health check (http://127.0.0.1:8080/api/health)..."
 for _ in $(seq 1 45); do
