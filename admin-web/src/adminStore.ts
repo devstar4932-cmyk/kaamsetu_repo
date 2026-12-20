@@ -26,6 +26,8 @@ import {
   type AdminTeamMember,
   type BillingCycle,
   type BillingLedgerRecord,
+  type DataProviderMode,
+  type DataProviderStatusReport,
   type MonetizationConfig,
   type NotificationLogRecord,
   type PaymentMode,
@@ -34,6 +36,36 @@ import {
   type UserContactSummary,
   type UserSubscriptionState,
 } from './monetization';
+
+function normalizeDataProviderMode(raw: unknown): DataProviderMode {
+  if (
+    raw === 'auto' ||
+    raw === 'in_memory' ||
+    raw === 'postgres_pgvector' ||
+    raw === 'firestore'
+  ) {
+    return raw;
+  }
+  return 'auto';
+}
+
+function normalizeDataCacheTtlMinutes(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 360;
+  return Math.max(1, Math.min(1440, Math.round(n)));
+}
+
+function sanitizeDataSyncNonce(raw: unknown): string {
+  const s = String(raw ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .slice(0, 64);
+  return s || 'v1_boot';
+}
+
+export function generateAdminSyncNonce(): string {
+  return `sync_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
 
 export async function checkIsOwnerAdmin(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
@@ -87,6 +119,9 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
         typeof d.noticeBadgeText === 'string' ? d.noticeBadgeText.slice(0, 64) : '',
       supportEmail: typeof d.supportEmail === 'string' ? d.supportEmail.slice(0, 160) : '',
       supportPhone: typeof d.supportPhone === 'string' ? d.supportPhone.slice(0, 32) : '',
+      dataProviderMode: normalizeDataProviderMode(d.dataProviderMode),
+      dataCacheTtlMinutes: normalizeDataCacheTtlMinutes(d.dataCacheTtlMinutes),
+      dataSyncNonce: sanitizeDataSyncNonce(d.dataSyncNonce),
       updatedAtLabel: updatedAt
         ? updatedAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
         : undefined,
@@ -96,7 +131,7 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
   }
 }
 
-export async function saveMonetizationConfig(config: MonetizationConfig): Promise<void> {
+export async function saveMonetizationConfig(config: MonetizationConfig): Promise<string> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
     throw new Error('Owner admin sign-in required to update monetization settings.');
@@ -113,6 +148,9 @@ export async function saveMonetizationConfig(config: MonetizationConfig): Promis
     builtIn: Boolean(svc.builtIn),
   }));
   const derivedGates = deriveLegacyGatesFromServices(normalizedServices);
+  const nextSyncNonce = config.dataSyncNonce
+    ? sanitizeDataSyncNonce(config.dataSyncNonce)
+    : generateAdminSyncNonce();
 
   const payload = {
     plusPriceInr: clampInt(config.plusPriceInr, 0, 10000),
@@ -141,6 +179,9 @@ export async function saveMonetizationConfig(config: MonetizationConfig): Promis
     noticeBadgeText: String(config.noticeBadgeText || '').trim().slice(0, 64),
     supportEmail: String(config.supportEmail || '').trim().slice(0, 160),
     supportPhone: String(config.supportPhone || '').trim().slice(0, 32),
+    dataProviderMode: normalizeDataProviderMode(config.dataProviderMode),
+    dataCacheTtlMinutes: normalizeDataCacheTtlMinutes(config.dataCacheTtlMinutes),
+    dataSyncNonce: nextSyncNonce,
     updatedBy: user.uid,
     updatedAt: serverTimestamp(),
   };
@@ -155,6 +196,27 @@ export async function saveMonetizationConfig(config: MonetizationConfig): Promis
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'app_config/monetization');
   }
+  return nextSyncNonce;
+}
+
+export async function bumpFirestoreSyncNonce(syncNonce?: string): Promise<string> {
+  const nextNonce = sanitizeDataSyncNonce(syncNonce || generateAdminSyncNonce());
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return nextNonce;
+  try {
+    const ref = doc(db, 'app_config', 'monetization');
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        dataSyncNonce: nextNonce,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-fatal if rules/doc haven't initialized monetization yet
+  }
+  return nextNonce;
 }
 
 async function loadUserSubscription(uid: string): Promise<UserSubscriptionState> {
@@ -848,5 +910,68 @@ export async function removeCoAdmin(uid: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export async function fetchDataProviderStatus(
+  forceProbe = false
+): Promise<DataProviderStatusReport | null> {
+  try {
+    const qs = forceProbe ? '?probe=1' : '';
+    const res = await fetch(apiUrl(`/api/data-provider/status${qs}`), {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as DataProviderStatusReport;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncAllDataProviders(params: {
+  mode?: DataProviderMode;
+  cacheTtlMinutes?: number;
+  syncNonce?: string;
+  schemes?: unknown[];
+  vectors?: unknown[];
+  config?: Record<string, unknown>;
+  pullFromFirestoreIfEmpty?: boolean;
+}): Promise<{
+  ok: boolean;
+  syncNonce: string;
+  schemeCount: number;
+  vectorCount: number;
+  postgresSynced: boolean;
+  status: DataProviderStatusReport;
+}> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Owner admin sign-in required to sync data engines.');
+  }
+  const idToken = await user.getIdToken();
+  const res = await fetch(apiUrl('/api/admin/data-provider/sync'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      ...params,
+      pullFromFirestoreIfEmpty: params.pullFromFirestoreIfEmpty ?? true,
+    }),
+  });
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(String(body.error || body.message || `Data engine sync failed (${res.status}).`));
+  }
+  return body as unknown as {
+    ok: boolean;
+    syncNonce: string;
+    schemeCount: number;
+    vectorCount: number;
+    postgresSynced: boolean;
+    status: DataProviderStatusReport;
+  };
+}
+
 
 

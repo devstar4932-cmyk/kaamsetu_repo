@@ -20,6 +20,11 @@ import {
   type PlanId,
   type UserSubscriptionState,
 } from './monetization';
+import {
+  normalizeDataCacheTtlMinutes,
+  normalizeDataProviderMode,
+  sanitizeDataSyncNonce,
+} from './dataProviderRouting';
 
 const LOCAL_USAGE_KEY = 'kaamsetu_guest_usage_v1';
 
@@ -86,6 +91,10 @@ export async function loadMonetizationConfig(): Promise<MonetizationConfig> {
         typeof d.noticeBadgeText === 'string' ? d.noticeBadgeText.slice(0, 64) : '',
       supportEmail: typeof d.supportEmail === 'string' ? d.supportEmail.slice(0, 160) : '',
       supportPhone: typeof d.supportPhone === 'string' ? d.supportPhone.slice(0, 32) : '',
+      dataProviderMode: normalizeDataProviderMode(d.dataProviderMode),
+      dataCacheTtlMinutes: normalizeDataCacheTtlMinutes(d.dataCacheTtlMinutes, 360),
+      dataSyncNonce:
+        typeof d.dataSyncNonce === 'string' ? sanitizeDataSyncNonce(d.dataSyncNonce) : 'v1_boot',
       updatedAtLabel: updatedAt
         ? updatedAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
         : undefined,

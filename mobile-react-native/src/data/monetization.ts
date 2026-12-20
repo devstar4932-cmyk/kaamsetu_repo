@@ -1,6 +1,7 @@
 export type MobilePlanId = 'free' | 'plus' | 'csc_partner';
 export type MobileBillingCycle = 'monthly' | 'yearly';
 export type MobilePaymentMode = 'free' | 'razorpay' | 'test_upi' | 'test_card' | 'admin_grant';
+export type MobileDataProviderMode = 'auto' | 'in_memory' | 'postgres_pgvector' | 'firestore';
 
 export type MobileGatedFeature =
   | 'document_scan'
@@ -45,6 +46,9 @@ export interface MobileMonetizationConfig {
   noticeBadgeText?: string;
   supportEmail?: string;
   supportPhone?: string;
+  dataProviderMode?: MobileDataProviderMode;
+  dataCacheTtlMinutes?: number;
+  dataSyncNonce?: string;
   source?: string;
 }
 
@@ -157,6 +161,9 @@ export const DEFAULT_MOBILE_MONETIZATION_CONFIG: MobileMonetizationConfig = {
   noticeBadgeText: '',
   supportEmail: '',
   supportPhone: '',
+  dataProviderMode: 'auto',
+  dataCacheTtlMinutes: 360,
+  dataSyncNonce: 'v1_boot',
   source: 'default',
 };
 
@@ -387,6 +394,17 @@ export function normalizeMonetizationConfig(
     noticeBadgeText: str('noticeBadgeText', 64),
     supportEmail: str('supportEmail', 160),
     supportPhone: str('supportPhone', 32),
+    dataProviderMode:
+      raw.dataProviderMode === 'in_memory' ||
+      raw.dataProviderMode === 'postgres_pgvector' ||
+      raw.dataProviderMode === 'firestore'
+        ? raw.dataProviderMode
+        : 'auto',
+    dataCacheTtlMinutes: Math.max(
+      1,
+      Math.min(1440, num('dataCacheTtlMinutes', DEFAULT_MOBILE_MONETIZATION_CONFIG.dataCacheTtlMinutes || 360))
+    ),
+    dataSyncNonce: str('dataSyncNonce', 64) || 'v1_boot',
     source: typeof raw.source === 'string' ? raw.source : 'default',
   };
 }

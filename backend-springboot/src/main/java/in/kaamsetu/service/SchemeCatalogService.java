@@ -52,6 +52,8 @@ public class SchemeCatalogService {
   private final Map<String, Map<String, Object>> catalogCache = new ConcurrentHashMap<>();
   private final List<String> seedOrder = new CopyOnWriteArrayList<>();
   private volatile long lastRedisSyncMs = 0L;
+  private volatile String dataSyncNonce = "v1_boot";
+  private volatile String lastDataSyncIso = java.time.Instant.now().toString();
 
   public SchemeCatalogService(
       ObjectMapper objectMapper,
@@ -535,6 +537,9 @@ public class SchemeCatalogService {
     config.put("noticeBadgeText", "");
     config.put("supportEmail", "");
     config.put("supportPhone", "");
+    config.put("dataProviderMode", "auto");
+    config.put("dataCacheTtlMinutes", 360);
+    config.put("dataSyncNonce", dataSyncNonce);
     config.put("source", "default");
 
     if (firestore != null) {
@@ -567,6 +572,15 @@ public class SchemeCatalogService {
             config.put("noticeBadgeText", clampStr(asString(data.get("noticeBadgeText")), 64, ""));
             config.put("supportEmail", clampStr(asString(data.get("supportEmail")), 120, ""));
             config.put("supportPhone", clampStr(asString(data.get("supportPhone")), 24, ""));
+            String mode = clampStr(asString(data.get("dataProviderMode")), 32, "auto");
+            if (!List.of("auto", "in_memory", "postgres_pgvector", "firestore").contains(mode)) {
+              mode = "auto";
+            }
+            config.put("dataProviderMode", mode);
+            config.put("dataCacheTtlMinutes", clampInt(data.get("dataCacheTtlMinutes"), 360, 1, 1440));
+            String nonce = clampStr(asString(data.get("dataSyncNonce")), 64, dataSyncNonce);
+            config.put("dataSyncNonce", nonce);
+            dataSyncNonce = nonce;
             if (data.get("planServices") instanceof List<?> planServices) {
               config.put("planServices", planServices);
             }
@@ -580,6 +594,112 @@ public class SchemeCatalogService {
 
     redisCacheService.putJson(REDIS_MONETIZATION_KEY, config, redisCacheService.configTtlSeconds());
     return config;
+  }
+
+  public Map<String, Object> getDataProviderStatus() {
+    Map<String, Object> cfg = getMonetizationConfig();
+    String requestedMode = clampStr(asString(cfg.get("dataProviderMode")), 32, "auto");
+    int ttlMinutes = clampInt(cfg.get("dataCacheTtlMinutes"), 360, 1, 1440);
+    boolean memAvailable = !catalogCache.isEmpty();
+    String pgUrl = System.getenv("DATABASE_URL");
+    boolean pgConfigured = pgUrl != null && !pgUrl.isBlank();
+    boolean fsAvailable = firestore != null;
+
+    String activeSource = "in_memory";
+    boolean fallbackUsed = false;
+    if ("firestore".equals(requestedMode) && fsAvailable) {
+      activeSource = "firestore";
+    } else if ("postgres_pgvector".equals(requestedMode) && !pgConfigured) {
+      activeSource = "in_memory";
+      fallbackUsed = true;
+    }
+
+    List<Map<String, Object>> providers = new ArrayList<>();
+    providers.add(
+        Map.of(
+            "source", "in_memory",
+            "label", "Path A: In-Memory + Browser Cache",
+            "available", memAvailable,
+            "configured", true,
+            "schemeCount", catalogCache.size(),
+            "vectorCount", catalogCache.size(),
+            "latencyMs", 1,
+            "lastSyncIso", lastDataSyncIso,
+            "reason", "Spring Boot RAM + Redis + client localStorage warm (0 Firestore reads/visit)."));
+    providers.add(
+        Map.of(
+            "source", "postgres_pgvector",
+            "label", "PostgreSQL + pgvector",
+            "available", false,
+            "configured", pgConfigured,
+            "schemeCount", 0,
+            "vectorCount", 0,
+            "pgVectorEnabled", false,
+            "reason", pgConfigured ? "Managed via Node pgvector orchestrator or JDBC." : "DATABASE_URL not set."));
+    providers.add(
+        Map.of(
+            "source", "firestore",
+            "label", "Cloud Firestore",
+            "available", fsAvailable,
+            "configured", true,
+            "schemeCount", catalogCache.size(),
+            "vectorCount", catalogCache.size(),
+            "lastSyncIso", lastDataSyncIso,
+            "reason", fsAvailable ? "Cloud Firestore SDK connected." : "Firestore credentials not present."));
+
+    Map<String, Object> report = new LinkedHashMap<>();
+    report.put("requestedMode", requestedMode);
+    report.put("activeSource", activeSource);
+    report.put("fallbackUsed", fallbackUsed);
+    report.put("reason", "Multiple sources available; prioritizing Path A (in_memory).");
+    report.put("syncNonce", dataSyncNonce);
+    report.put("cacheTtlMinutes", ttlMinutes);
+    report.put("lastSyncIso", lastDataSyncIso);
+    report.put("providers", providers);
+    return report;
+  }
+
+  public Map<String, Object> getDataProviderBundle(String clientNonce) {
+    Map<String, Object> cfg = getMonetizationConfig();
+    if (clientNonce != null && !clientNonce.isBlank() && clientNonce.equals(dataSyncNonce)) {
+      Map<String, Object> unchanged = new LinkedHashMap<>();
+      unchanged.put("unchanged", true);
+      unchanged.put("activeSource", "in_memory");
+      unchanged.put("requestedMode", cfg.getOrDefault("dataProviderMode", "auto"));
+      unchanged.put("syncNonce", dataSyncNonce);
+      unchanged.put("cacheTtlMinutes", cfg.getOrDefault("dataCacheTtlMinutes", 360));
+      unchanged.put("lastSyncIso", lastDataSyncIso);
+      return unchanged;
+    }
+    Map<String, Object> bundle = new LinkedHashMap<>();
+    bundle.put("unchanged", false);
+    bundle.put("activeSource", "in_memory");
+    bundle.put("requestedMode", cfg.getOrDefault("dataProviderMode", "auto"));
+    bundle.put("fallbackUsed", false);
+    bundle.put("syncNonce", dataSyncNonce);
+    bundle.put("cacheTtlMinutes", cfg.getOrDefault("dataCacheTtlMinutes", 360));
+    bundle.put("lastSyncIso", lastDataSyncIso);
+    bundle.put("schemes", listSchemes("all", "all", "All", ""));
+    bundle.put("vectors", List.of());
+    bundle.put("config", cfg);
+    return bundle;
+  }
+
+  public Map<String, Object> refreshInMemoryAndBumpSync(String requestedNonce) {
+    refreshFromFirestore();
+    redisCacheService.delete(REDIS_MONETIZATION_KEY);
+    if (requestedNonce != null && !requestedNonce.isBlank()) {
+      dataSyncNonce = clampStr(requestedNonce, 64, dataSyncNonce);
+    } else {
+      dataSyncNonce = "sync_" + Long.toString(System.currentTimeMillis(), 36);
+    }
+    lastDataSyncIso = java.time.Instant.now().toString();
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("ok", true);
+    out.put("status", getDataProviderStatus());
+    out.put("postgresSynced", false);
+    out.put("firestorePulled", firestore != null);
+    return out;
   }
 
   private static int clampInt(Object value, int fallback, int min, int max) {

@@ -368,6 +368,9 @@ service cloud.firestore {
           'noticeBadgeText',
           'supportEmail',
           'supportPhone',
+          'dataProviderMode',
+          'dataCacheTtlMinutes',
+          'dataSyncNonce',
           'updatedBy',
           'updatedAt'
         ])
@@ -409,6 +412,9 @@ service cloud.firestore {
         && (!('noticeBadgeText' in data) || (data.noticeBadgeText is string && data.noticeBadgeText.size() <= 64))
         && (!('supportEmail' in data) || (data.supportEmail is string && data.supportEmail.size() <= 160))
         && (!('supportPhone' in data) || (data.supportPhone is string && data.supportPhone.size() <= 32))
+        && (!('dataProviderMode' in data) || (data.dataProviderMode is string && data.dataProviderMode.size() <= 32 && data.dataProviderMode in ['auto', 'in_memory', 'postgres_pgvector', 'firestore']))
+        && (!('dataCacheTtlMinutes' in data) || (data.dataCacheTtlMinutes is int && data.dataCacheTtlMinutes >= 1 && data.dataCacheTtlMinutes <= 1440))
+        && (!('dataSyncNonce' in data) || (data.dataSyncNonce is string && data.dataSyncNonce.size() <= 64 && data.dataSyncNonce.matches('^[a-zA-Z0-9_\\-]+$')))
         && data.updatedBy is string
         && data.updatedBy.size() >= 1
         && data.updatedBy.size() <= 128
@@ -786,6 +792,9 @@ service cloud.firestore {
           'noticeBadgeText',
           'supportEmail',
           'supportPhone',
+          'dataProviderMode',
+          'dataCacheTtlMinutes',
+          'dataSyncNonce',
           'updatedBy',
           'updatedAt'
         ]);

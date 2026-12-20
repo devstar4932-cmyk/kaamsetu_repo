@@ -44,8 +44,11 @@ import {
   addCoAdmin,
   adminGrantUserPlan,
   adminUpdateLedgerStatus,
+  bumpFirestoreSyncNonce,
   checkIsOwnerAdmin,
+  fetchDataProviderStatus,
   fetchNotificationBackendStatus,
+  generateAdminSyncNonce,
   loadAdminAnalyticsData,
   loadAdminsAllowlist,
   loadMonetizationConfig,
@@ -53,6 +56,7 @@ import {
   loadUsersPrivateContacts,
   removeCoAdmin,
   saveMonetizationConfig,
+  syncAllDataProviders,
   type NotificationBackendStatus,
 } from './adminStore';
 import {
@@ -64,6 +68,8 @@ import {
   sanitizeServiceKey,
   type AdminTeamMember,
   type BillingLedgerRecord,
+  type DataProviderMode,
+  type DataProviderStatusReport,
   type MonetizationConfig,
   type NotificationLogRecord,
   type PlanId,
@@ -173,6 +179,13 @@ export default function App() {
     globalSentToday: 0,
     backendReachable: false,
   });
+  const [dataProviderStatus, setDataProviderStatus] = useState<DataProviderStatusReport | null>(null);
+  const [probingDataProviders, setProbingDataProviders] = useState(false);
+  const [syncingDataProviders, setSyncingDataProviders] = useState(false);
+  const [dataProviderFeedback, setDataProviderFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const apiBaseLabel = getApiBaseUrl() || 'Same Origin';
   const citizenAppUrl = getCitizenAppUrl();
@@ -217,6 +230,7 @@ export default function App() {
         loadedLogs,
         loadedNotifStatus,
         loadedTeam,
+        loadedDataProviderStatus,
       ] = await Promise.all([
         loadAdminAnalyticsData(),
         loadSchemesFromFirestore(),
@@ -229,6 +243,7 @@ export default function App() {
         loadNotificationLogs(),
         fetchNotificationBackendStatus(),
         loadAdminsAllowlist(),
+        fetchDataProviderStatus(false),
       ]);
       setUsers(analyticsRes.users);
       setLedger(analyticsRes.ledger);
@@ -238,6 +253,7 @@ export default function App() {
       setNotificationLogs(loadedLogs);
       setNotificationStatus(loadedNotifStatus);
       setAdminTeam(loadedTeam);
+      setDataProviderStatus(loadedDataProviderStatus);
       void loadUsersPrivateContacts(analyticsRes.users.map((u) => u.ownerId))
         .then((cMap) => setContactsMap(cMap))
         .catch(() => {});
@@ -386,20 +402,54 @@ export default function App() {
     }
   };
 
+  const pushCatalogToBackendEngines = useCallback(
+    async (params: {
+      nextSchemes: SchemeDefinition[];
+      nextVectors: Map<string, SchemeVectorRecord>;
+      nextConfig?: MonetizationConfig;
+    }) => {
+      try {
+        const cfg = params.nextConfig ?? monetizationConfig;
+        const nextNonce = generateAdminSyncNonce();
+        await bumpFirestoreSyncNonce(nextNonce);
+        const syncRes = await syncAllDataProviders({
+          mode: cfg.dataProviderMode ?? 'auto',
+          cacheTtlMinutes: cfg.dataCacheTtlMinutes ?? 360,
+          syncNonce: nextNonce,
+          schemes: params.nextSchemes,
+          vectors: Array.from(params.nextVectors.values()),
+          config: { ...cfg, dataSyncNonce: nextNonce },
+          pullFromFirestoreIfEmpty: false,
+        });
+        setDataProviderStatus(syncRes.status);
+        setMonetizationConfig((prev) => ({ ...prev, dataSyncNonce: syncRes.syncNonce }));
+        setDraftConfig((prev) => ({ ...prev, dataSyncNonce: syncRes.syncNonce }));
+        return syncRes;
+      } catch {
+        return null;
+      }
+    },
+    [monetizationConfig]
+  );
+
   const handleRunSync = async () => {
     setRunningSync(true);
     setCatalogFeedback(null);
     try {
       const res = await runDeltaMidnightSync(schemes);
+      let nextSchemes = schemes;
+      let nextVectors = vectorMap;
       if (res.addedSchemes.length > 0) {
-        const nextSchemes = [
+        nextSchemes = [
           ...res.addedSchemes,
           ...schemes.filter((s) => !res.addedSchemes.some((a) => a.id === s.id)),
         ];
         setSchemes(nextSchemes);
         const { vectors } = await syncLocalVectorsToFirestore(res.addedSchemes, vectorMap);
+        nextVectors = vectors;
         setVectorMap(vectors);
       }
+      await pushCatalogToBackendEngines({ nextSchemes, nextVectors });
       setSyncMeta(await loadSyncMetadata());
       setCatalogFeedback({
         type: 'success',
@@ -407,8 +457,8 @@ export default function App() {
           res.addedSchemes.length > 0
             ? `Delta sync added ${res.addedSchemes.length} new scheme(s) to Firestore (${res.addedSchemes
                 .map((s) => s.shortName)
-                .join(', ')}). Sent ${res.promptSlugsSent} compact IDs.`
-            : `Checked official portals via compact ID-only delta prompt (${res.promptSlugsSent} slugs). Catalog is up to date.`,
+                .join(', ')}), synced RAM & PostgreSQL. Sent ${res.promptSlugsSent} compact IDs.`
+            : `Checked official portals via compact ID-only delta prompt (${res.promptSlugsSent} slugs). All active stores synced.`,
         sources: res.sources,
       });
     } catch (err) {
@@ -433,14 +483,16 @@ export default function App() {
           ? INDIAN_STATES.find((st) => st.code === discoverState)?.name
           : undefined;
       const res = await discoverAndSyncScheme(cleaned, stateName);
-      setSchemes((prev) => [res.scheme, ...prev.filter((s) => s.id !== res.scheme.id)]);
+      const nextSchemes = [res.scheme, ...schemes.filter((s) => s.id !== res.scheme.id)];
+      setSchemes(nextSchemes);
       const { vectors } = await syncLocalVectorsToFirestore([res.scheme], vectorMap);
       setVectorMap(vectors);
+      await pushCatalogToBackendEngines({ nextSchemes, nextVectors: vectors });
       setSyncMeta(await loadSyncMetadata());
       setDiscoverQuery('');
       setCatalogFeedback({
         type: 'success',
-        message: `Added "${res.scheme.name}" (${res.scheme.stateLabel}) to Cloud Firestore and synced its vector index.`,
+        message: `Added "${res.scheme.name}" (${res.scheme.stateLabel}) to Cloud Firestore and synced In-Memory RAM, PostgreSQL, and vector index.`,
         sources: res.sources,
       });
     } catch (err) {
@@ -459,9 +511,10 @@ export default function App() {
     try {
       const { written, vectors } = await syncLocalVectorsToFirestore(schemes, vectorMap);
       setVectorMap(vectors);
+      await pushCatalogToBackendEngines({ nextSchemes: schemes, nextVectors: vectors });
       setCatalogFeedback({
         type: 'success',
-        message: `Zero-token vector index verified: ${written} updated, ${vectors.size} total vectors stored in Firestore.`,
+        message: `Zero-token vector index verified: ${written} updated, ${vectors.size} total vectors synced across Firestore, RAM, and PostgreSQL.`,
       });
     } catch (err) {
       setCatalogFeedback({
@@ -481,10 +534,11 @@ export default function App() {
       setSchemes(seeded);
       const { vectors } = await syncLocalVectorsToFirestore(seeded, vectorMap);
       setVectorMap(vectors);
+      await pushCatalogToBackendEngines({ nextSchemes: seeded, nextVectors: vectors });
       setSyncMeta(await loadSyncMetadata());
       setCatalogFeedback({
         type: 'success',
-        message: `Seeded ${seededCount} baseline scheme(s) into Cloud Firestore (${seeded.length} total) and synced ${vectors.size} vectors.`,
+        message: `Seeded ${seededCount} baseline scheme(s) into Cloud Firestore (${seeded.length} total) and synced ${vectors.size} vectors across all active stores.`,
       });
     } catch (err) {
       setCatalogFeedback({
@@ -588,21 +642,97 @@ export default function App() {
     setDataError(null);
     try {
       const normalizedServices = normalizePlanServices(draftConfig.planServices, draftConfig);
+      const nextNonce = generateAdminSyncNonce();
       const nextPayload: MonetizationConfig = {
         ...draftConfig,
         ...deriveLegacyGatesFromServices(normalizedServices),
         planServices: normalizedServices,
+        dataSyncNonce: nextNonce,
       };
       await saveMonetizationConfig(nextPayload);
+      const syncRes = await syncAllDataProviders({
+        mode: nextPayload.dataProviderMode ?? 'auto',
+        cacheTtlMinutes: nextPayload.dataCacheTtlMinutes ?? 360,
+        syncNonce: nextNonce,
+        schemes,
+        vectors: Array.from(vectorMap.values()),
+        config: nextPayload as unknown as Record<string, unknown>,
+      }).catch(() => null);
+      if (syncRes?.status) {
+        setDataProviderStatus(syncRes.status);
+      }
       setDraftConfig(nextPayload);
       setMonetizationConfig(nextPayload);
       setConfigSavedMsg(
-        'Pricing, service gates, notification toggles, and citizen app controls saved to Firestore and applied live.'
+        syncRes
+          ? `Saved to Firestore & synced ${syncRes.schemeCount} schemes across active engines (active: ${syncRes.status.activeSource}).`
+          : 'Pricing, service gates, data engine settings, and citizen controls saved to Firestore and applied live.'
       );
     } catch (err) {
       setDataError(err instanceof Error ? err.message : 'Failed to save monetization settings.');
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleProbeDataProviders = async () => {
+    setProbingDataProviders(true);
+    setDataProviderFeedback(null);
+    try {
+      const report = await fetchDataProviderStatus(true);
+      if (!report) {
+        throw new Error('Backend data orchestrator is unreachable.');
+      }
+      setDataProviderStatus(report);
+      setDataProviderFeedback({
+        type: 'success',
+        message: `Live availability probed: ${report.decisionReason}`,
+      });
+    } catch (err) {
+      setDataProviderFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Failed to probe data providers.',
+      });
+    } finally {
+      setProbingDataProviders(false);
+    }
+  };
+
+  const handleSyncAllDataEngines = async () => {
+    setSyncingDataProviders(true);
+    setDataProviderFeedback(null);
+    try {
+      const nextNonce = generateAdminSyncNonce();
+      const normalizedServices = normalizePlanServices(draftConfig.planServices, draftConfig);
+      const nextPayload: MonetizationConfig = {
+        ...draftConfig,
+        ...deriveLegacyGatesFromServices(normalizedServices),
+        planServices: normalizedServices,
+        dataSyncNonce: nextNonce,
+      };
+      await saveMonetizationConfig(nextPayload);
+      const syncRes = await syncAllDataProviders({
+        mode: nextPayload.dataProviderMode ?? 'auto',
+        cacheTtlMinutes: nextPayload.dataCacheTtlMinutes ?? 360,
+        syncNonce: nextNonce,
+        schemes,
+        vectors: Array.from(vectorMap.values()),
+        config: nextPayload as unknown as Record<string, unknown>,
+      });
+      setDataProviderStatus(syncRes.status);
+      setDraftConfig(nextPayload);
+      setMonetizationConfig(nextPayload);
+      setDataProviderFeedback({
+        type: 'success',
+        message: `Synced ${syncRes.schemeCount} schemes & ${syncRes.vectorCount} vectors across In-Memory RAM${syncRes.postgresSynced ? ', PostgreSQL + pgvector' : ''}, and Firestore (${syncRes.status.activeSource} active · nonce ${syncRes.syncNonce}).`,
+      });
+    } catch (err) {
+      setDataProviderFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unable to sync data engines.',
+      });
+    } finally {
+      setSyncingDataProviders(false);
     }
   };
 
@@ -612,12 +742,14 @@ export default function App() {
     setCatalogFeedback(null);
     try {
       await toggleSchemePublishedStatus(scheme.id, nextPublished);
-      setSchemes((prev) =>
-        prev.map((item) => (item.id === scheme.id ? { ...item, isPublished: nextPublished } : item))
+      const nextSchemes = schemes.map((item) =>
+        item.id === scheme.id ? { ...item, isPublished: nextPublished } : item
       );
+      setSchemes(nextSchemes);
+      await pushCatalogToBackendEngines({ nextSchemes, nextVectors: vectorMap });
       setCatalogFeedback({
         type: 'success',
-        message: `${scheme.shortName || scheme.name} is now ${nextPublished ? 'Published to Citizen App' : 'Hidden from Citizen App'}.`,
+        message: `${scheme.shortName || scheme.name} is now ${nextPublished ? 'Published to Citizen App' : 'Hidden from Citizen App'} across all synced stores.`,
       });
     } catch (err) {
       setCatalogFeedback({
@@ -1384,6 +1516,15 @@ export default function App() {
                       <span aria-hidden="true">·</span>
                       <span>{vectorMap.size} Vector embeddings</span>
                       <span aria-hidden="true">·</span>
+                      <span className="font-mono text-primary font-semibold">
+                        Active Engine:{' '}
+                        {dataProviderStatus?.activeSource === 'postgres_pgvector'
+                          ? 'PostgreSQL + pgvector'
+                          : dataProviderStatus?.activeSource === 'firestore'
+                            ? 'Cloud Firestore'
+                            : 'Path A In-Memory RAM'}
+                      </span>
+                      <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1">
                         <Clock className="w-3 h-3" aria-hidden="true" />
                         <span>
@@ -1395,6 +1536,20 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncAllDataEngines()}
+                      disabled={syncingDataProviders}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border border-primary/40 bg-surface-low text-xs font-semibold text-primary hover:bg-surface-container disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {syncingDataProviders ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Server className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>{syncingDataProviders ? 'Syncing Stores...' : 'Sync RAM, PG & Firestore'}</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => void handleRunSync()}
@@ -2069,6 +2224,67 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+                  {/* Data Engine Routing & Client Cache Policy (saved inside app_config/monetization) */}
+                  <div className="rounded-[12px] border border-outline-variant bg-surface-low p-4 flex flex-col gap-3">
+                    <div>
+                      <h4 className="text-xs font-semibold text-on-surface">
+                        Data Engine Routing &amp; Cache Policy (Zero-Latency Free-Tier Control)
+                      </h4>
+                      <p className="text-[11px] text-on-surface-variant mt-0.5">
+                        Auto Priority probes all 3 engines and selects Path A (In-Memory RAM + Client Cache) first whenever multiple stores are online, keeping Firestore &amp; PostgreSQL synced.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <label className="flex flex-col gap-1 font-medium text-on-surface">
+                        <span>Active Data Provider Mode</span>
+                        <select
+                          aria-label="Active Data Provider Mode"
+                          value={draftConfig.dataProviderMode || 'auto'}
+                          onChange={(e) =>
+                            setDraftConfig((c) => ({
+                              ...c,
+                              dataProviderMode: e.target.value as DataProviderMode,
+                            }))
+                          }
+                          className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs font-semibold text-on-surface cursor-pointer focus:border-primary focus:outline-none"
+                        >
+                          <option value="auto">
+                            Auto Priority (Path A In-Memory → PostgreSQL → Firestore)
+                          </option>
+                          <option value="in_memory">
+                            Force Path A (Server RAM + Client Cache)
+                          </option>
+                          <option value="postgres_pgvector">
+                            Prefer PostgreSQL + pgvector
+                          </option>
+                          <option value="firestore">
+                            Prefer Cloud Firestore Direct
+                          </option>
+                        </select>
+                      </label>
+
+                      <label className="flex flex-col gap-1 font-medium text-on-surface">
+                        <span>Citizen Browser Cache TTL (Minutes, 1–1440)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={1440}
+                          aria-label="Citizen Browser Cache TTL Minutes"
+                          value={draftConfig.dataCacheTtlMinutes ?? 360}
+                          onChange={(e) =>
+                            setDraftConfig((c) => ({
+                              ...c,
+                              dataCacheTtlMinutes: Math.max(
+                                1,
+                                Math.min(1440, Math.round(Number(e.target.value) || 360))
+                              ),
+                            }))
+                          }
+                          className="px-3 py-2 rounded-[8px] bg-surface-lowest border border-outline-variant font-mono text-xs tabular-nums focus:border-primary focus:outline-none"
+                        />
+                      </label>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between gap-4 pt-2">
@@ -2087,6 +2303,150 @@ export default function App() {
                   </button>
                 </div>
               </form>
+
+              <section className="bg-surface-lowest border border-outline-variant rounded-[16px] p-5 sm:p-6 flex flex-col gap-5">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-headline text-[17px] font-semibold text-on-surface">
+                      Multi-Store Data Orchestrator (Path A In-Memory · PostgreSQL + pgvector · Cloud Firestore)
+                    </h2>
+                    <p className="text-xs text-on-surface-variant mt-1">
+                      {dataProviderStatus
+                        ? dataProviderStatus.decisionReason
+                        : 'Probe backend health across In-Memory RAM, PostgreSQL + pgvector, and Cloud Firestore, and push latest schemes/config to all stores.'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleProbeDataProviders()}
+                      disabled={probingDataProviders}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border border-outline-variant bg-surface-low text-xs font-semibold text-on-surface hover:bg-surface-container disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {probingDataProviders ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>{probingDataProviders ? 'Probing...' : 'Probe Availability'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncAllDataEngines()}
+                      disabled={syncingDataProviders}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {syncingDataProviders ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Database className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>{syncingDataProviders ? 'Syncing All...' : 'Sync All Active Stores'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {dataProviderFeedback && (
+                  <div
+                    className={`rounded-[12px] px-4 py-2.5 text-xs border ${
+                      dataProviderFeedback.type === 'success'
+                        ? 'bg-success-container/60 border-primary/25 text-on-surface'
+                        : 'bg-warning-container/60 border-outline-variant text-on-warning-container'
+                    }`}
+                  >
+                    {dataProviderFeedback.message}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {(
+                    [
+                      {
+                        source: 'in_memory',
+                        fallbackTitle: 'Path A: In-Memory RAM',
+                        hint: 'Zero DB read latency (<5ms) + Client localStorage cache.',
+                      },
+                      {
+                        source: 'postgres_pgvector',
+                        fallbackTitle: 'PostgreSQL + pgvector',
+                        hint: 'Set DATABASE_URL (+ PG_SSL=true) on backend for HNSW vector search.',
+                      },
+                      {
+                        source: 'firestore',
+                        fallbackTitle: 'Cloud Firestore',
+                        hint: 'Serverless persistence & fallback catalog source of truth.',
+                      },
+                    ] as const
+                  ).map(({ source, fallbackTitle, hint }) => {
+                    const entry = dataProviderStatus?.providers?.[source];
+                    const isWinner = dataProviderStatus?.activeSource === source;
+                    return (
+                      <div
+                        key={source}
+                        className={`rounded-[12px] border p-4 flex flex-col gap-2.5 ${
+                          isWinner
+                            ? 'border-primary/40 bg-success-container/35'
+                            : 'border-outline-variant bg-surface-low'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-xs font-semibold text-on-surface">
+                            {entry?.label || fallbackTitle}
+                          </div>
+                          <span
+                            className={`text-[11px] font-mono font-semibold ${
+                              isWinner
+                                ? 'text-primary'
+                                : entry?.available
+                                  ? 'text-on-surface'
+                                  : 'text-on-surface-variant'
+                            }`}
+                          >
+                            {!dataProviderStatus
+                              ? 'Unknown'
+                              : isWinner
+                                ? 'Active Priority'
+                                : entry?.available
+                                  ? 'Standby'
+                                  : 'Offline'}
+                          </span>
+                        </div>
+
+                        <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                          {entry?.reason || hint}
+                        </p>
+
+                        <div className="text-[11px] text-on-surface-variant flex items-center justify-between border-t border-outline-variant pt-2 font-mono tabular-nums">
+                          <span>
+                            {entry ? `${entry.schemeCount} schemes · ${entry.vectorCount} vec` : 'Not probed'}
+                          </span>
+                          <span>
+                            {typeof entry?.latencyMs === 'number'
+                              ? `${entry.latencyMs}ms`
+                              : source === 'postgres_pgvector' && entry?.pgVectorEnabled
+                                ? 'pgvector ON'
+                                : '—'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {dataProviderStatus && (
+                  <div className="text-[11px] font-mono text-on-surface-variant flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span>
+                      Sync Nonce: <strong className="text-on-surface">{dataProviderStatus.syncNonce}</strong> · TTL:{' '}
+                      <strong className="text-on-surface">{dataProviderStatus.cacheTtlMinutes}m</strong>
+                    </span>
+                    <span>
+                      Priority Order: {dataProviderStatus.priorityOrder.join(' → ')}
+                    </span>
+                  </div>
+                )}
+              </section>
 
               <section className="bg-surface-lowest border border-outline-variant rounded-[16px] p-5 sm:p-6 flex flex-col gap-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

@@ -233,6 +233,9 @@
         "noticeBadgeText": { "type": "string", "maxLength": 64 },
         "supportEmail": { "type": "string", "maxLength": 160 },
         "supportPhone": { "type": "string", "maxLength": 32 },
+        "dataProviderMode": { "type": "string", "enum": ["auto", "in_memory", "postgres_pgvector", "firestore"], "maxLength": 32 },
+        "dataCacheTtlMinutes": { "type": "integer" },
+        "dataSyncNonce": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

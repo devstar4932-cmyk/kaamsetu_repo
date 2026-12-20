@@ -595,6 +595,10 @@ export class KaamSetuVectorDb {
     };
   }
 
+  exportEntries(): ServerVectorEntry[] {
+    return Array.from(this.entries.values());
+  }
+
   stats() {
     let geminiEmbeddedCount = 0;
     for (const e of this.entries.values()) {

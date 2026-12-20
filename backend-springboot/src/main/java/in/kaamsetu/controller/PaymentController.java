@@ -320,6 +320,28 @@ public class PaymentController {
     return out;
   }
 
+  @GetMapping("/data-provider/status")
+  public Map<String, Object> dataProviderStatus() {
+    return schemeCatalogService.getDataProviderStatus();
+  }
+
+  @GetMapping("/data-provider/bundle")
+  public Map<String, Object> dataProviderBundle(
+      @org.springframework.web.bind.annotation.RequestParam(value = "nonce", required = false)
+          String nonce) {
+    return schemeCatalogService.getDataProviderBundle(nonce);
+  }
+
+  @PostMapping("/admin/data-provider/sync")
+  public Map<String, Object> syncDataProvider(
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestBody(required = false) Map<String, Object> body) {
+    requireVerifiedAdmin(authHeader);
+    String requestedNonce =
+        body != null && body.get("syncNonce") != null ? String.valueOf(body.get("syncNonce")) : null;
+    return schemeCatalogService.refreshInMemoryAndBumpSync(requestedNonce);
+  }
+
   private void requireVerifiedAdmin(String authHeader) {
     if (!schemeCatalogService.verifyAdminBearerToken(authHeader)) {
       throw new ResponseStatusException(

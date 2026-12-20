@@ -1,3 +1,5 @@
+import type { DataProviderMode } from './dataProviderRouting';
+
 export type PlanId = 'free' | 'plus' | 'csc_partner';
 export type BillingCycle = 'monthly' | 'yearly';
 export type PaymentMode = 'free' | 'razorpay' | 'test_upi' | 'test_card' | 'admin_grant';
@@ -45,6 +47,9 @@ export interface MonetizationConfig {
   noticeBadgeText?: string;
   supportEmail?: string;
   supportPhone?: string;
+  dataProviderMode?: DataProviderMode;
+  dataCacheTtlMinutes?: number;
+  dataSyncNonce?: string;
   updatedAtLabel?: string;
 }
 
@@ -205,6 +210,9 @@ export const DEFAULT_MONETIZATION_CONFIG: MonetizationConfig = {
   noticeBadgeText: '',
   supportEmail: '',
   supportPhone: '',
+  dataProviderMode: 'auto',
+  dataCacheTtlMinutes: 360,
+  dataSyncNonce: 'v1_boot',
 };
 
 const VALID_PLAN_IDS: ReadonlySet<string> = new Set(['free', 'plus', 'csc_partner']);

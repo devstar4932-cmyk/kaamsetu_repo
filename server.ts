@@ -16,6 +16,8 @@ import {
   getNotificationProviderStatus,
   verifyAdminFirebaseToken,
 } from './serverNotifications.ts';
+import { KaamSetuDataOrchestrator } from './serverDataProvider.ts';
+import type { DataProviderMode } from './src/utils/dataProviderRouting.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,6 +58,10 @@ const BACKEND_SCHEMES: BackendScheme[] = JSON.parse(fs.readFileSync(SCHEMES_PATH
 // Zero-token 256-dim local Vector DB initialized deterministically at boot (0 Gemini tokens)
 const vectorDb = new KaamSetuVectorDb();
 vectorDb.upsertAll(BACKEND_SCHEMES as unknown as VectorSchemeInput[]);
+
+// Multi-source data orchestrator: Path A (In-Memory) > PostgreSQL + pgvector > Cloud Firestore
+const dataOrchestrator = new KaamSetuDataOrchestrator(BACKEND_SCHEMES, vectorDb);
+void dataOrchestrator.ensureBootHydrated().catch(() => undefined);
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -244,32 +250,80 @@ async function startServer() {
     });
   });
 
-  app.get('/api/config/monetization', (_req: Request, res: Response) => {
+  app.get('/api/config/monetization', async (_req: Request, res: Response) => {
+    await dataOrchestrator.ensureBootHydrated().catch(() => undefined);
     res.json({
-      plusPriceInr: 49,
-      plusYearlyInr: 399,
-      cscPriceInr: 299,
-      cscYearlyInr: 2499,
-      freeDocScanLimit: 1,
-      freeVoiceQueryLimit: 5,
-      gateDocumentScan: true,
-      gateLiveVoice: true,
-      gateOfficialVerify: true,
-      gatePrintExport: true,
-      gateDocumentVault: true,
-      emailNotificationsEnabled: true,
-      smsNotificationsEnabled: true,
-      smsOnPlanPurchase: true,
-      requireMobileForPlan: true,
-      maintenanceMode: false,
-      maintenanceMessage: '',
-      noticeMessage: '',
-      noticeBadgeText: '',
-      supportEmail: '',
-      supportPhone: '',
-      planServices: DEFAULT_PLAN_SERVICES,
-      source: 'default',
+      ...dataOrchestrator.getInMemoryConfig(),
+      source: 'in-memory-orchestrator',
     });
+  });
+
+  app.get('/api/data-provider/status', async (req: Request, res: Response) => {
+    try {
+      const forceProbe = req.query.probe === '1' || req.query.probe === 'true';
+      const report = await dataOrchestrator.getStatus(forceProbe);
+      res.json(report);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to probe data providers.',
+      });
+    }
+  });
+
+  app.get('/api/data-provider/bundle', async (req: Request, res: Response) => {
+    try {
+      const requestedSource = typeof req.query.source === 'string' ? req.query.source : undefined;
+      const clientNonce = typeof req.query.nonce === 'string' ? req.query.nonce : undefined;
+      const bundle = await dataOrchestrator.getCatalogBundle({
+        requestedSource,
+        clientNonce,
+      });
+      res.json(bundle);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load catalog bundle.',
+      });
+    }
+  });
+
+  app.post('/api/admin/data-provider/sync', async (req: Request, res: Response) => {
+    try {
+      await verifyAdminFirebaseToken(req.headers.authorization);
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'Owner Admin authentication required.',
+      });
+      return;
+    }
+
+    try {
+      const body = (req.body || {}) as {
+        mode?: DataProviderMode;
+        cacheTtlMinutes?: number;
+        syncNonce?: string;
+        schemes?: unknown[];
+        vectors?: unknown[];
+        config?: Record<string, unknown>;
+        pullFromFirestoreIfEmpty?: boolean;
+      };
+      const result = await dataOrchestrator.syncAllStores({
+        mode: body.mode,
+        cacheTtlMinutes: body.cacheTtlMinutes,
+        syncNonce: body.syncNonce,
+        schemes: body.schemes,
+        vectors: body.vectors,
+        config: body.config,
+        pullFromFirestoreIfEmpty: body.pullFromFirestoreIfEmpty !== false,
+      });
+      res.json({
+        ok: true,
+        ...result,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to sync data providers.',
+      });
+    }
   });
 
   // Preview-only fallback when running without Spring Boot (:8080) in AI Studio sandbox
@@ -554,14 +608,16 @@ async function startServer() {
     res.json({ queued: false, service: status.emailProvider });
   });
 
-  // Backend Scheme Catalog API (all 43 Central + 28 States + 8 UTs schemes served from server)
-  app.get('/api/schemes', (req: Request, res: Response) => {
+  // Backend Scheme Catalog API (served from synced In-Memory Path A store with 0 Firestore reads)
+  app.get('/api/schemes', async (req: Request, res: Response) => {
+    await dataOrchestrator.ensureBootHydrated().catch(() => undefined);
     const level = typeof req.query.level === 'string' ? req.query.level.toLowerCase() : 'all';
     const state = typeof req.query.state === 'string' ? req.query.state.toLowerCase() : 'all';
     const sector = typeof req.query.sector === 'string' ? req.query.sector : 'All';
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
 
-    const filtered = BACKEND_SCHEMES.filter((s) => {
+    const activeSchemes = dataOrchestrator.getInMemorySchemes();
+    const filtered = activeSchemes.filter((s) => {
       if (level !== 'all' && s.level !== level) return false;
       if (state !== 'all' && s.level === 'state' && s.stateCode !== state) return false;
       if (sector !== 'All' && s.sector.toLowerCase() !== sector.toLowerCase()) return false;
@@ -575,8 +631,9 @@ async function startServer() {
     res.json({ count: filtered.length, schemes: filtered });
   });
 
-  app.get('/api/schemes/:id', (req: Request, res: Response) => {
-    const scheme = BACKEND_SCHEMES.find((s) => s.id === req.params.id);
+  app.get('/api/schemes/:id', async (req: Request, res: Response) => {
+    await dataOrchestrator.ensureBootHydrated().catch(() => undefined);
+    const scheme = dataOrchestrator.getInMemorySchemes().find((s) => s.id === req.params.id);
     if (!scheme) {
       res.status(404).json({ error: 'Scheme not found.' });
       return;
@@ -584,24 +641,25 @@ async function startServer() {
     res.json(scheme);
   });
 
-  // Zero-Token Vector DB endpoints (search, stats, optional incremental gemini-embedding-2 upgrade)
+  // Zero-Token Vector DB endpoints (search uses active orchestrator: Path A in-memory or pgvector HNSW)
   app.get('/api/vectors/stats', (_req: Request, res: Response) => {
     res.json(vectorDb.stats());
   });
 
-  app.get('/api/vectors/search', (req: Request, res: Response) => {
+  app.get('/api/vectors/search', async (req: Request, res: Response) => {
     const q = typeof req.query.q === 'string' ? redactPII(req.query.q.trim()) : '';
     const topK = Math.max(1, Math.min(20, Number(req.query.topK) || 6));
     if (!q) {
       res.json({ query: '', hits: [], tokensUsed: 0, engine: 'local-tfidf-256' });
       return;
     }
-    const hits = vectorDb.search(q, topK).map((h) => ({
-      scheme: h.entry.scheme,
+    const { engine, hits } = await dataOrchestrator.searchVectorsWithPriority(q, topK);
+    const rounded = hits.map((h) => ({
+      scheme: h.scheme,
       score: Math.round(h.score * 1000) / 1000,
-      compactChunk: h.entry.compactChunk,
+      compactChunk: h.compactChunk,
     }));
-    res.json({ query: q, count: hits.length, hits, tokensUsed: 0, engine: 'local-tfidf-256' });
+    res.json({ query: q, count: rounded.length, hits: rounded, tokensUsed: 0, engine });
   });
 
   app.post('/api/vectors/build', async (req: Request, res: Response) => {

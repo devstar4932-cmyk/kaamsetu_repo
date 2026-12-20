@@ -12,15 +12,16 @@ import {
   loadUserSessionsFromFirestore,
   saveUserSessionToFirestore,
 } from './utils/sessionStore';
-import {
-  discoverAndSyncSchemeFromSearch,
-  loadSchemesFromFirestore,
-} from './utils/schemeCatalogStore';
+import { discoverAndSyncSchemeFromSearch } from './utils/schemeCatalogStore';
 import {
   buildLocalVectorRecord,
-  loadSchemeVectorsFromFirestore,
   type SchemeVectorRecord,
 } from './utils/schemeVectorDb';
+import {
+  getInstantCachedCatalogBundle,
+  invalidateLocalCatalogCache,
+  loadCatalogWithPriority,
+} from './utils/catalogOrchestrator';
 import {
   hydrateUploadedDocFromVault,
   type DocCategory,
@@ -35,7 +36,6 @@ import {
   activateSubscriptionCheckout,
   downgradeToFreePlan,
   loadGuestSubscription,
-  loadMonetizationConfig,
   loadUserSubscription,
   saveGuestSubscription,
   saveUserSubscription,
@@ -135,27 +135,42 @@ export default function App() {
     setActiveSchemeId((prev) => (loaded.some((s) => s.id === prev) ? prev : pmKisan.id));
   }, []);
 
-  // 1. Load public schemes, compact vectors, and monetization pricing config from Cloud Firestore
-  const loadSchemesCatalog = useCallback(async () => {
-    setSchemesLoading(true);
-    setSchemesError(null);
-    try {
-      const [firestoreLoaded, loadedVectors, loadedConfig] = await Promise.all([
-        loadSchemesFromFirestore(),
-        loadSchemeVectorsFromFirestore().catch(() => new Map<string, SchemeVectorRecord>()),
-        loadMonetizationConfig().catch(() => DEFAULT_MONETIZATION_CONFIG),
-      ]);
-      setVectorMap(loadedVectors);
-      setMonetizationConfig(loadedConfig);
-      hydrateSchemeSelection(firestoreLoaded);
-    } catch (err) {
-      setSchemesError(
-        err instanceof Error ? err.message : 'Unable to fetch scheme catalog from Cloud Firestore.'
-      );
-    } finally {
-      setSchemesLoading(false);
-    }
-  }, [hydrateSchemeSelection]);
+  // 1. Load public schemes, compact vectors, and monetization pricing config via Path A fast cache -> PostgreSQL -> Firestore
+  const loadSchemesCatalog = useCallback(
+    async (forceRefresh = false) => {
+      if (forceRefresh) {
+        invalidateLocalCatalogCache();
+      }
+      const instant = forceRefresh ? null : getInstantCachedCatalogBundle();
+      if (instant && instant.schemes.length > 0) {
+        setVectorMap(instant.vectors);
+        setMonetizationConfig(instant.config);
+        hydrateSchemeSelection(instant.schemes);
+        setSchemesLoading(false);
+        setSchemesError(null);
+      } else {
+        setSchemesLoading(true);
+        setSchemesError(null);
+      }
+
+      try {
+        const bundle = await loadCatalogWithPriority();
+        setVectorMap(bundle.vectors);
+        setMonetizationConfig(bundle.config);
+        hydrateSchemeSelection(bundle.schemes);
+        setSchemesError(null);
+      } catch (err) {
+        if (!instant || instant.schemes.length === 0) {
+          setSchemesError(
+            err instanceof Error ? err.message : 'Unable to fetch scheme catalog.'
+          );
+        }
+      } finally {
+        setSchemesLoading(false);
+      }
+    },
+    [hydrateSchemeSelection]
+  );
 
   useEffect(() => {
     void loadSchemesCatalog();
@@ -599,6 +614,7 @@ export default function App() {
         next.set(discovered.id, buildLocalVectorRecord(discovered));
         return next;
       });
+      invalidateLocalCatalogCache();
       return result;
     },
     [handleCheckFeatureAccess, subscription, monetizationConfig]
@@ -697,22 +713,22 @@ export default function App() {
         {schemesError ? (
           <div className="max-w-md w-full bg-surface-lowest border border-outline-variant rounded-[20px] p-6 text-center flex flex-col items-center gap-3">
             <h1 className="font-headline text-lg font-semibold text-on-surface">
-              Could not load schemes from Cloud Firestore DB
+              Could not load scheme catalog
             </h1>
             <p className="text-sm text-on-surface-variant">{schemesError}</p>
             <button
               type="button"
-              onClick={() => void loadSchemesCatalog()}
+              onClick={() => void loadSchemesCatalog(true)}
               className="px-4 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer"
             >
-              Retry Firestore Read
+              Retry Catalog Load
             </button>
           </div>
         ) : schemesLoading ? (
           <>
             <Loader2 className="w-7 h-7 animate-spin text-primary" aria-hidden="true" />
             <p className="text-sm font-medium text-on-surface-variant">
-              Loading Central &amp; State schemes from Cloud Firestore DB...
+              Loading Central &amp; State schemes...
             </p>
           </>
         ) : (
@@ -730,7 +746,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => void loadSchemesCatalog()}
+              onClick={() => void loadSchemesCatalog(true)}
               className="px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer"
             >
               Retry Loading Schemes

@@ -1,6 +1,34 @@
 export type PlanId = 'free' | 'plus' | 'csc_partner';
 export type BillingCycle = 'monthly' | 'yearly';
 export type PaymentMode = 'free' | 'razorpay' | 'test_upi' | 'test_card' | 'admin_grant';
+export type DataProviderSource = 'in_memory' | 'postgres_pgvector' | 'firestore';
+export type DataProviderMode = 'auto' | DataProviderSource;
+
+export interface DataProviderHealthEntry {
+  source: DataProviderSource;
+  label: string;
+  available: boolean;
+  configured: boolean;
+  schemeCount: number;
+  vectorCount: number;
+  pgVectorEnabled?: boolean;
+  latencyMs?: number;
+  lastSyncIso?: string;
+  reason?: string;
+}
+
+export interface DataProviderStatusReport {
+  configuredMode: DataProviderMode;
+  activeSource: DataProviderSource;
+  fallbackUsed: boolean;
+  decisionReason: string;
+  priorityOrder: DataProviderSource[];
+  availableSources: DataProviderSource[];
+  cacheTtlMinutes: number;
+  syncNonce: string;
+  lastGlobalSyncIso: string | null;
+  providers: Record<DataProviderSource, DataProviderHealthEntry>;
+}
 
 export interface PlanServiceDefinition {
   key: string;
@@ -33,6 +61,9 @@ export interface MonetizationConfig {
   noticeBadgeText?: string;
   supportEmail?: string;
   supportPhone?: string;
+  dataProviderMode?: DataProviderMode;
+  dataCacheTtlMinutes?: number;
+  dataSyncNonce?: string;
   updatedAtLabel?: string;
 }
 
@@ -219,6 +250,9 @@ export const DEFAULT_MONETIZATION_CONFIG: MonetizationConfig = {
   noticeBadgeText: '',
   supportEmail: '',
   supportPhone: '',
+  dataProviderMode: 'auto',
+  dataCacheTtlMinutes: 360,
+  dataSyncNonce: 'v1_boot',
 };
 
 const VALID_PLAN_IDS: ReadonlySet<string> = new Set(['free', 'plus', 'csc_partner']);
