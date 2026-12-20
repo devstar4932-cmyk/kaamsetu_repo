@@ -125,7 +125,7 @@ export const PAGE_TRANSLATIONS_1: Record<string, PageStrings> = {
     docVerySureTpl: 'Verified · {page}',
     docConfirmCheckbox: 'I confirm these details match my document and understand KaamSetu provides preparation guidance only.',
     docWaitingTitle: 'Waiting for a document',
-    docWaitingSubTpl: 'Upload your {hint} on the left — or load the sample to see how fields needing a check are highlighted.',
+    docWaitingSubTpl: 'Upload your {hint} on the left to extract details and highlight any fields needing a check.',
     docBackWorkspace: 'Back to workspace',
 
     reportSummaryTpl: '{ready} of {total} papers ready for preparation',
@@ -306,7 +306,7 @@ export const PAGE_TRANSLATIONS_1: Record<string, PageStrings> = {
     docVerySureTpl: 'सत्यापित · {page}',
     docConfirmCheckbox: 'मैं पुष्टि करता/करती हूँ कि ये विवरण मेरे दस्तावेज़ से मिलते हैं और यह केवल तैयारी में मदद के लिए है।',
     docWaitingTitle: 'दस्तावेज़ का इंतज़ार है',
-    docWaitingSubTpl: 'बाईं तरफ़ अपना {hint} डालें या नमूना लोड करके देखें।',
+    docWaitingSubTpl: 'बाईं तरफ़ अपना {hint} अपलोड करें ताकि जरूरी जानकारी और जाँच के बिंदु दिख सकें।',
     docBackWorkspace: 'वर्कस्पेस पर लौटें',
 
     reportSummaryTpl: 'तैयारी के लिए {total} में से {ready} कागज़ तैयार हैं',
@@ -487,7 +487,7 @@ export const PAGE_TRANSLATIONS_1: Record<string, PageStrings> = {
     docVerySureTpl: 'पडताळले · {page}',
     docConfirmCheckbox: 'हा तपशील माझ्या कागदपत्राशी जुळतो याची मी खात्री देतो/देते आणि ही फक्त तयारीची मदत आहे.',
     docWaitingTitle: 'कागदपत्राची प्रतीक्षा आहे',
-    docWaitingSubTpl: 'डावीकडे तुमचे {hint} अपलोड करा किंवा नमुना लोड करून पहा.',
+    docWaitingSubTpl: 'डावीकडे तुमचे {hint} अपलोड करा आणि तपासणीसाठी तपशील पहा.',
     docBackWorkspace: 'कार्यक्षेत्रावर जा',
 
     reportSummaryTpl: 'तयारीसाठी {total} पैकी {ready} कागदपत्रे तयार आहेत',
@@ -668,7 +668,7 @@ export const PAGE_TRANSLATIONS_1: Record<string, PageStrings> = {
     docVerySureTpl: 'যাচাইকৃত · {page}',
     docConfirmCheckbox: 'আমি নিশ্চিত করছি এই তথ্য আমার নথির সাথে মিলছে এবং এটি কেবল প্রস্তুতির সহায়ক।',
     docWaitingTitle: 'নথির অপেক্ষায় আছে',
-    docWaitingSubTpl: 'বাঁদিকে আপনার {hint} আপলোড করুন অথবা নমুনা লোড করুন।',
+    docWaitingSubTpl: 'বাঁদিকে আপনার {hint} আপলোড করে তথ্য যাচাই করুন।',
     docBackWorkspace: 'ওয়ার্কস্পেসে ফিরুন',
 
     reportSummaryTpl: 'প্রস্তুতির জন্য {total}টির মধ্যে {ready}টি কাগজ প্রস্তুত',
@@ -849,7 +849,7 @@ export const PAGE_TRANSLATIONS_1: Record<string, PageStrings> = {
     docVerySureTpl: 'ధృవీకరించినది · {page}',
     docConfirmCheckbox: 'ఈ వివరాలు నా పత్రానికి సరిపోతున్నాయని నేను నిర్ధారిస్తున్నాను.',
     docWaitingTitle: 'పత్రం కోసం వేచి ఉంది',
-    docWaitingSubTpl: 'ఎడమవైపు మీ {hint} అప్‌లోడ్ చేయండి లేదా నమూనా లోడ్ చేయండి.',
+    docWaitingSubTpl: 'ఎడమవైపు మీ {hint} అప్‌లోడ్ చేసి వివరాలను సరిచూసుకోండి.',
     docBackWorkspace: 'వర్క్‌స్పేస్‌కు తిరిగి వెళ్ళండి',
 
     reportSummaryTpl: 'సిద్ధత కోసం {total} లో {ready} పత్రాలు సిద్ధంగా ఉన్నాయి',
@@ -1030,7 +1030,7 @@ export const PAGE_TRANSLATIONS_1: Record<string, PageStrings> = {
     docVerySureTpl: 'சரிபார்க்கப்பட்டது · {page}',
     docConfirmCheckbox: 'இந்த விவரங்கள் எனது ஆவணத்துடன் பொருந்துவதை உறுதி செய்கிறேன்.',
     docWaitingTitle: 'ஆவணத்திற்காக காத்திருக்கிறது',
-    docWaitingSubTpl: 'இடதுபுறத்தில் உங்கள் {hint} பதிவேற்றவும் அல்லது மாதிரியைத் திறக்கவும்.',
+    docWaitingSubTpl: 'இடதுபுறத்தில் உங்கள் {hint} பதிவேற்றி விவரங்களை சரிபார்க்கவும்.',
     docBackWorkspace: 'பணியிடத்திற்குத் திரும்பு',
 
     reportSummaryTpl: 'தயார்நிலைக்கு {total}-இல் {ready} ஆவணங்கள் தயார்',

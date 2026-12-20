@@ -41,7 +41,6 @@ interface PreparationWorkspaceViewProps {
   onSelectScheme: (schemeId: string) => void;
   onAddChatMessage: (msg: ChatMessage) => void;
   onNavigate: (view: AppView) => void;
-  onLoadSampleDoc: () => void;
   onUpdateFieldValue: (fieldId: string, value: string) => void;
   onDiscardDoc: () => void;
 }
@@ -56,7 +55,6 @@ export function PreparationWorkspaceView({
   onSelectScheme,
   onAddChatMessage,
   onNavigate,
-  onLoadSampleDoc,
   onUpdateFieldValue,
   onDiscardDoc,
 }: PreparationWorkspaceViewProps) {
@@ -358,10 +356,10 @@ export function PreparationWorkspaceView({
               </p>
               <button
                 type="button"
-                onClick={onLoadSampleDoc}
+                onClick={() => onNavigate('document')}
                 className="text-xs font-semibold text-primary hover:underline cursor-pointer"
               >
-                {p.wsLoadSample}
+                {p.wsUploadPdfPhoto}
               </button>
             </div>
           )}

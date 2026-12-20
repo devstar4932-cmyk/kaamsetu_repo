@@ -8,7 +8,6 @@ import {
   ArrowRight,
   Loader2,
   AlertTriangle,
-  Sparkles,
   FolderLock,
   BookmarkPlus,
   Check,
@@ -37,7 +36,6 @@ interface DocumentConfirmationViewProps {
   isPaidSubscriber: boolean;
   isSignedIn: boolean;
   onSetDoc: (doc: UploadedDocumentState | null) => void;
-  onLoadSampleDoc: () => void;
   onUpdateFieldValue: (fieldId: string, value: string) => void;
   onToggleConfirmed: (confirmed: boolean) => void;
   onSaveDocToVault: (docLabel: string, docCategory: DocCategory) => Promise<void>;
@@ -57,7 +55,6 @@ export function DocumentConfirmationView({
   isPaidSubscriber,
   isSignedIn,
   onSetDoc,
-  onLoadSampleDoc,
   onUpdateFieldValue,
   onToggleConfirmed,
   onSaveDocToVault,
@@ -374,15 +371,6 @@ export function DocumentConfirmationView({
                   className="w-full px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-50 transition-colors cursor-pointer ks-focus"
                 >
                   {p.docChooseFile}
-                </button>
-                <button
-                  type="button"
-                  disabled={isExtracting}
-                  onClick={onLoadSampleDoc}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-surface-low text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-container transition-colors cursor-pointer ks-focus"
-                >
-                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{formatStr(p.docTrySampleTpl, { file: activeScheme.sampleDoc.fileName })}</span>
                 </button>
               </div>
             </div>

@@ -72,32 +72,6 @@ import type {
   UploadedDocumentState,
 } from './types';
 
-function buildSampleDocState(scheme: SchemeDefinition): UploadedDocumentState {
-  return {
-    fileName: scheme.sampleDoc.fileName,
-    fileSize: scheme.sampleDoc.fileSize,
-    mimeType: scheme.sampleDoc.fileName.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg',
-    pagesLabel: scheme.sampleDoc.pages,
-    isSample: true,
-    excerptTitle: scheme.sampleDoc.excerptTitle,
-    excerptLines: scheme.sampleDoc.excerptLines,
-    fields: scheme.sampleDoc.fields.map((f) => ({ ...f })),
-    confirmed: true,
-    extractedAtLabel: 'Sample extract loaded',
-  };
-}
-
-function getDefaultAnswers(scheme: SchemeDefinition): Record<string, number> {
-  const initial: Record<string, number> = {};
-  if (scheme.id === 'pm_kisan') {
-    initial.state = 0;
-    initial.land_proof = 0;
-    initial.dbt = 1;
-    initial.exclusion = 1;
-  }
-  return initial;
-}
-
 export default function App() {
   const [schemes, setSchemes] = useState<SchemeDefinition[]>([]);
   const [vectorMap, setVectorMap] = useState<Map<string, SchemeVectorRecord>>(() => new Map());
@@ -139,22 +113,7 @@ export default function App() {
   const [directoryInitialQuery, setDirectoryInitialQuery] = useState('');
   const [answersByScheme, setAnswersByScheme] = useState<Record<string, Record<string, number>>>({});
   const [docByScheme, setDocByScheme] = useState<Record<string, UploadedDocumentState | null>>({});
-  const [chatByScheme, setChatByScheme] = useState<Record<string, ChatMessage[]>>(() => ({
-    pm_kisan: [
-      {
-        id: 'seed_u1',
-        role: 'user',
-        text: 'I want to prepare for PM-KISAN. Here is a PDF of my 7/12 land record.',
-        timestamp: 'Sample session',
-      },
-      {
-        id: 'seed_a1',
-        role: 'assistant',
-        text: 'Your sample 7/12 extract is loaded and shows 1.42 Hectares in Shirur, Pune. Please double-check the Joint Khata (#214) note before submitting, confirm Aadhaar-seeded DBT status with your bank branch, and keep your registered mobile active for official e-KYC on pmkisan.gov.in.',
-        timestamp: 'Sample session',
-      },
-    ],
-  }));
+  const [chatByScheme, setChatByScheme] = useState<Record<string, ChatMessage[]>>({});
 
   const saveTimerRef = useRef<number | null>(null);
 
@@ -163,12 +122,6 @@ export default function App() {
     if (loaded.length === 0) return;
     const pmKisan = loaded.find((s) => s.id === 'pm_kisan') ?? loaded[0];
     setActiveSchemeId((prev) => (loaded.some((s) => s.id === prev) ? prev : pmKisan.id));
-    setAnswersByScheme((prev) =>
-      Object.keys(prev).length > 0 ? prev : { [pmKisan.id]: getDefaultAnswers(pmKisan) }
-    );
-    setDocByScheme((prev) =>
-      Object.keys(prev).length > 0 ? prev : { [pmKisan.id]: buildSampleDocState(pmKisan) }
-    );
   }, []);
 
   // 1. Load public schemes, compact vectors, and monetization pricing config from Cloud Firestore
@@ -556,14 +509,6 @@ export default function App() {
     []
   );
 
-  const handleLoadSampleDoc = useCallback(() => {
-    if (!activeScheme) return;
-    setDocByScheme((prev) => ({
-      ...prev,
-      [activeScheme.id]: buildSampleDocState(activeScheme),
-    }));
-  }, [activeScheme]);
-
   const handleUpdateFieldValue = useCallback(
     (fieldId: string, value: string) => {
       if (!activeScheme) return;
@@ -790,7 +735,6 @@ export default function App() {
           isPaidSubscriber={isPaidPlan(subscription)}
           isSignedIn={Boolean(authUser?.emailVerified)}
           onSetDoc={handleSetDoc}
-          onLoadSampleDoc={handleLoadSampleDoc}
           onUpdateFieldValue={handleUpdateFieldValue}
           onToggleConfirmed={handleToggleConfirmed}
           onSaveDocToVault={handleSaveDocToVault}
@@ -841,7 +785,6 @@ export default function App() {
           onSelectScheme={handleSelectScheme}
           onAddChatMessage={handleAddChatMessage}
           onNavigate={navigate}
-          onLoadSampleDoc={handleLoadSampleDoc}
           onUpdateFieldValue={handleUpdateFieldValue}
           onDiscardDoc={() => handleSetDoc(null)}
         />

@@ -119,7 +119,7 @@ export const PAGE_TRANSLATIONS_2: Record<string, PageStrings> = {
     docVerySureTpl: 'ચકાસાયેલ · {page}',
     docConfirmCheckbox: 'હું ખાતરી કરું છું કે આ વિગતો મારા દસ્તાવેજ મુજબ છે.',
     docWaitingTitle: 'દસ્તાવેજની રાહ છે',
-    docWaitingSubTpl: 'ડાબી બાજુ {hint} અપલોડ કરો અથવા નમૂનો જુઓ.',
+    docWaitingSubTpl: 'ડાબી બાજુ તમારું {hint} અપલોડ કરો અને વિગતો ચકાસો.',
     docBackWorkspace: 'વર્કસ્પેસ પર જાઓ',
     reportSummaryTpl: '{total} માંથી {ready} કાગળો તૈયાર છે',
     reportStopReading: 'વાંચવાનું બંધ કરો',

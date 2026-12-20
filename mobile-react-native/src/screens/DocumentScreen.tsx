@@ -43,41 +43,6 @@ interface DocumentScreenProps {
   strings: MobileStrings;
 }
 
-function getInitialExcerpt(scheme: MobileScheme): string[] {
-  if (scheme.sampleDoc?.excerptLines?.length) {
-    return scheme.sampleDoc.excerptLines;
-  }
-  return [
-    `${scheme.name} — Sample Document`,
-    `Expected proof: ${scheme.documentHint || 'Identity & eligibility proof'}`,
-    `Official portal: ${scheme.portalLabel}`,
-  ];
-}
-
-function getInitialFields(scheme: MobileScheme): ExtractedField[] {
-  if (scheme.sampleDoc?.fields?.length) {
-    return scheme.sampleDoc.fields.map((f) => ({ ...f }));
-  }
-  return [
-    {
-      id: 'applicant_name',
-      label: 'Applicant name',
-      value: 'Sample Applicant',
-      confidence: 0.9,
-      pageRef: 'Page 1',
-      needsCheck: false,
-    },
-    {
-      id: 'doc_type',
-      label: 'Document proof type',
-      value: scheme.documentHint || 'Supporting Certificate',
-      confidence: 0.75,
-      pageRef: 'Page 1',
-      needsCheck: true,
-    },
-  ];
-}
-
 export function DocumentScreen({
   activeScheme,
   languageName,
@@ -90,18 +55,18 @@ export function DocumentScreen({
   onDeleteFromVault,
   strings,
 }: DocumentScreenProps) {
-  const [excerptLines, setExcerptLines] = useState<string[]>(() => getInitialExcerpt(activeScheme));
-  const [fields, setFields] = useState<ExtractedField[]>(() => getInitialFields(activeScheme));
+  const [excerptLines, setExcerptLines] = useState<string[]>([]);
+  const [fields, setFields] = useState<ExtractedField[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [vaultLabel, setVaultLabel] = useState('');
   const [vaultNotice, setVaultNotice] = useState<string | null>(null);
 
-  // Dynamically hydrate sample excerpt and fields whenever active scheme changes
+  // Reset uploaded document preview when switching schemes
   useEffect(() => {
-    setExcerptLines(getInitialExcerpt(activeScheme));
-    setFields(getInitialFields(activeScheme));
+    setExcerptLines([]);
+    setFields([]);
     setConfirmed(false);
     setError(null);
   }, [activeScheme.id]);
@@ -201,68 +166,81 @@ export function DocumentScreen({
 
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-      <View style={styles.excerptCard}>
-        <Text style={styles.eyebrow}>{strings.document.excerptEyebrow}</Text>
-        {excerptLines.map((line, i) => (
-          <Text key={i} style={styles.excerptLine}>
-            {line}
+      {fields.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>No document uploaded yet</Text>
+          <Text style={styles.sub}>
+            Expected proof for {activeScheme.shortName}:{' '}
+            {activeScheme.documentHint || 'Identity and eligibility certificate'}. Use Camera Scan,
+            Photo Gallery, or load a saved document from your Document Vault below.
           </Text>
-        ))}
-      </View>
+        </View>
+      ) : (
+        <>
+          <View style={styles.excerptCard}>
+            <Text style={styles.eyebrow}>{strings.document.excerptEyebrow}</Text>
+            {excerptLines.map((line, i) => (
+              <Text key={i} style={styles.excerptLine}>
+                {line}
+              </Text>
+            ))}
+          </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>{strings.document.reviewTitle}</Text>
-        {fields.map((field) => {
-          const warn = field.needsCheck || field.confidence < 0.78;
-          return (
-            <View key={field.id} style={styles.fieldGroup}>
-              <View style={styles.fieldHeader}>
-                <Text style={styles.fieldLabel}>{field.label}</Text>
-                <View
-                  style={[
-                    styles.confPill,
-                    { backgroundColor: warn ? COLORS.warningContainer : COLORS.successContainer },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.confText,
-                      { color: warn ? COLORS.onWarningContainer : COLORS.onSuccessContainer },
-                    ]}
-                  >
-                    {field.confidence.toFixed(2)}
-                  </Text>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>{strings.document.reviewTitle}</Text>
+            {fields.map((field) => {
+              const warn = field.needsCheck || field.confidence < 0.78;
+              return (
+                <View key={field.id} style={styles.fieldGroup}>
+                  <View style={styles.fieldHeader}>
+                    <Text style={styles.fieldLabel}>{field.label}</Text>
+                    <View
+                      style={[
+                        styles.confPill,
+                        { backgroundColor: warn ? COLORS.warningContainer : COLORS.successContainer },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.confText,
+                          { color: warn ? COLORS.onWarningContainer : COLORS.onSuccessContainer },
+                        ]}
+                      >
+                        {field.confidence.toFixed(2)}
+                      </Text>
+                    </View>
+                  </View>
+                  <TextInput
+                    style={styles.fieldInput}
+                    value={field.value}
+                    onChangeText={(txt: string) => updateField(field.id, txt)}
+                  />
                 </View>
-              </View>
-              <TextInput
-                style={styles.fieldInput}
-                value={field.value}
-                onChangeText={(txt: string) => updateField(field.id, txt)}
+              );
+            })}
+
+            <TouchableOpacity
+              style={styles.checkRow}
+              onPress={() => setConfirmed((prev) => !prev)}
+            >
+              <Ionicons
+                name={confirmed ? 'checkbox' : 'square-outline'}
+                size={22}
+                color={COLORS.primary}
               />
-            </View>
-          );
-        })}
+              <Text style={styles.checkLabel}>{strings.document.confirmCheckbox}</Text>
+            </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.checkRow}
-          onPress={() => setConfirmed((prev) => !prev)}
-        >
-          <Ionicons
-            name={confirmed ? 'checkbox' : 'square-outline'}
-            size={22}
-            color={COLORS.primary}
-          />
-          <Text style={styles.checkLabel}>{strings.document.confirmCheckbox}</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.confirmBtn, !confirmed && styles.confirmBtnDisabled]}
-          disabled={!confirmed}
-          onPress={onConfirmToReport}
-        >
-          <Text style={styles.confirmBtnText}>{strings.document.confirmButton}</Text>
-        </TouchableOpacity>
-      </View>
+            <TouchableOpacity
+              style={[styles.confirmBtn, !confirmed && styles.confirmBtnDisabled]}
+              disabled={!confirmed}
+              onPress={onConfirmToReport}
+            >
+              <Text style={styles.confirmBtnText}>{strings.document.confirmButton}</Text>
+            </TouchableOpacity>
+          </View>
+        </>
+      )}
 
       {/* Subscriber Private Document Vault */}
       <View style={styles.vaultCard}>
