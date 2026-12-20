@@ -355,15 +355,47 @@ export async function runDeltaMidnightSync(existingSchemes: SchemeDefinition[]):
       'Content-Type': 'application/json',
       Authorization: `Bearer ${idToken}`,
     },
-    body: JSON.stringify({ existingIds, maxNew: 3 }),
+    body: JSON.stringify({ existingIds, maxNew: 3, async: true }),
   });
-  const data = (await res.json()) as {
+  let data = (await res.json().catch(() => ({}))) as {
+    jobId?: string;
+    status?: string;
     newSchemes?: SchemeDefinition[];
     sources?: GroundedSource[];
     error?: string;
   };
   if (!res.ok) {
     throw new Error(data.error || `Nightly delta sync failed (${res.status})`);
+  }
+
+  if (res.status === 202 && data.jobId) {
+    const jobId = encodeURIComponent(data.jobId);
+    const maxPolls = 72; // up to ~180s at 2.5s intervals
+    let settled = false;
+    for (let i = 0; i < maxPolls; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      const pollRes = await fetchAdminApi(`/api/jobs/sync-schemes/${jobId}`, {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      const pollData = (await pollRes.json().catch(() => ({}))) as typeof data;
+      if (!pollRes.ok) {
+        throw new Error(pollData.error || `Delta sync status check failed (${pollRes.status})`);
+      }
+      if (pollData.status === 'failed') {
+        throw new Error(pollData.error || 'Nightly delta sync failed on server.');
+      }
+      if (pollData.status === 'completed') {
+        data = pollData;
+        settled = true;
+        break;
+      }
+    }
+    if (!settled) {
+      throw new Error('Delta sync is still running on the server. Please check back in a moment.');
+    }
   }
 
   const existingSet = new Set(existingIds);

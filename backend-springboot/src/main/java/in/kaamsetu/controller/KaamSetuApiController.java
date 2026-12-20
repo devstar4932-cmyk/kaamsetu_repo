@@ -15,13 +15,18 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -52,6 +57,7 @@ public class KaamSetuApiController {
   private final PaymentService paymentService;
   private final NotificationClientService notificationClientService;
   private final String syncJobSecret;
+  private final ConcurrentHashMap<String, Map<String, Object>> syncJobs = new ConcurrentHashMap<>();
 
   public KaamSetuApiController(
       GeminiService geminiService,
@@ -220,29 +226,97 @@ public class KaamSetuApiController {
         "storage", schemeCatalogService.storageMode());
   }
 
-  public record NightlySyncJobRequest(List<String> existingIds, Integer maxNew, String trigger) {}
+  public record NightlySyncJobRequest(
+      List<String> existingIds, Integer maxNew, String trigger, Boolean async) {}
 
-  @PostMapping("/jobs/sync-schemes")
-  public Map<String, Object> runSyncSchemesJob(
-      @RequestHeader(value = "Authorization", required = false) String authHeader,
-      @RequestHeader(value = "X-Sync-Secret", required = false) String providedSecret,
-      @RequestBody(required = false) NightlySyncJobRequest body) {
-    String trigger = (body != null && body.trigger() != null && !body.trigger().isBlank())
-        ? body.trigger().trim()
-        : "api-job-trigger";
+  private boolean isAuthorizedSyncJob(String authHeader, String providedSecret) {
     String trimmedProvided = providedSecret == null ? "" : providedSecret.trim();
     boolean secretAuthorized = !syncJobSecret.isEmpty()
         && !trimmedProvided.isEmpty()
         && MessageDigest.isEqual(
             syncJobSecret.getBytes(StandardCharsets.UTF_8),
             trimmedProvided.getBytes(StandardCharsets.UTF_8));
-    if (!secretAuthorized && !schemeCatalogService.verifyAdminBearerToken(authHeader)) {
+    return secretAuthorized || schemeCatalogService.verifyAdminBearerToken(authHeader);
+  }
+
+  private void pruneSyncJobsIfNeeded() {
+    if (syncJobs.size() <= 30) {
+      return;
+    }
+    syncJobs.entrySet().removeIf(e -> !"running".equals(e.getValue().get("status")));
+  }
+
+  @PostMapping("/jobs/sync-schemes")
+  public ResponseEntity<Map<String, Object>> runSyncSchemesJob(
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestHeader(value = "X-Sync-Secret", required = false) String providedSecret,
+      @RequestBody(required = false) NightlySyncJobRequest body) {
+    String trigger = (body != null && body.trigger() != null && !body.trigger().isBlank())
+        ? body.trigger().trim()
+        : "api-job-trigger";
+    if (!isAuthorizedSyncJob(authHeader, providedSecret)) {
       throw new ResponseStatusException(
           HttpStatus.UNAUTHORIZED, "Valid X-Sync-Secret or Owner Admin authentication required.");
     }
     int maxNew = body != null && body.maxNew() != null ? body.maxNew() : 3;
     List<String> existingIds = body != null ? body.existingIds() : null;
-    return schemeSyncScheduler.runNightlyDeltaSync(existingIds, maxNew, trigger);
+
+    if (body != null && Boolean.TRUE.equals(body.async())) {
+      pruneSyncJobsIfNeeded();
+      String jobId = "sync_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+      Map<String, Object> running = new LinkedHashMap<>();
+      running.put("jobId", jobId);
+      running.put("status", "running");
+      running.put("startedAt", System.currentTimeMillis());
+      syncJobs.put(jobId, running);
+      redisCacheService.putJson("sync:job:" + jobId, running, 900);
+
+      CompletableFuture.runAsync(() -> {
+        try {
+          Map<String, Object> report = schemeSyncScheduler.runNightlyDeltaSync(existingIds, maxNew, trigger);
+          Map<String, Object> done = new LinkedHashMap<>(report);
+          done.put("jobId", jobId);
+          done.put("status", "completed");
+          done.put("completedAt", System.currentTimeMillis());
+          syncJobs.put(jobId, done);
+          redisCacheService.putJson("sync:job:" + jobId, done, 900);
+        } catch (Exception ex) {
+          Map<String, Object> failed = new HashMap<>();
+          failed.put("jobId", jobId);
+          failed.put("status", "failed");
+          failed.put("completedAt", System.currentTimeMillis());
+          failed.put("error", ex.getMessage() != null ? ex.getMessage() : "Nightly delta sync failed.");
+          syncJobs.put(jobId, failed);
+          redisCacheService.putJson("sync:job:" + jobId, failed, 900);
+        }
+      });
+
+      return ResponseEntity.accepted().body(running);
+    }
+
+    return ResponseEntity.ok(schemeSyncScheduler.runNightlyDeltaSync(existingIds, maxNew, trigger));
+  }
+
+  @GetMapping("/jobs/sync-schemes/{jobId}")
+  public Map<String, Object> getSyncSchemesJobStatus(
+      @PathVariable String jobId,
+      @RequestHeader(value = "Authorization", required = false) String authHeader,
+      @RequestHeader(value = "X-Sync-Secret", required = false) String providedSecret) {
+    if (!isAuthorizedSyncJob(authHeader, providedSecret)) {
+      throw new ResponseStatusException(
+          HttpStatus.UNAUTHORIZED, "Valid X-Sync-Secret or Owner Admin authentication required.");
+    }
+    String safeId = jobId == null ? "" : jobId.trim();
+    if (!safeId.matches("^sync_[a-zA-Z0-9]{6,32}$")) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid sync job ID.");
+    }
+    Map<String, Object> local = syncJobs.get(safeId);
+    if (local != null) {
+      return local;
+    }
+    return redisCacheService
+        .getJson("sync:job:" + safeId, new TypeReference<Map<String, Object>>() {})
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sync job not found or expired."));
   }
 
   // ---- Real-Time Voice Ephemeral Token Minting (Spring Session + HMAC) ----

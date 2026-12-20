@@ -650,7 +650,7 @@ public class GeminiService {
     scoutPayload.put("input", scoutPrompt);
     scoutPayload.put("system_instruction", SYSTEM_BASE);
     scoutPayload.put("tools", List.of(Map.of("type", "google_search")));
-    scoutPayload.put("generation_config", Map.of("thinking_level", "low"));
+    scoutPayload.put("generation_config", Map.of("thinking_level", "minimal"));
     scoutPayload.put("store", false);
 
     JsonNode grounded = callInteractions(scoutPayload);
@@ -683,8 +683,8 @@ public class GeminiService {
           "sources", List.of(),
           "promptSlugsSent", existingSet.size());
     }
-    if (notes.length() > 4500) {
-      notes = notes.substring(0, 4500);
+    if (notes.length() > 3000) {
+      notes = notes.substring(0, 3000);
     }
 
     String structPrompt = String.join(

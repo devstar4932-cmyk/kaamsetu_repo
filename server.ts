@@ -1039,6 +1039,8 @@ async function startServer() {
     }
   });
 
+  const syncJobs = new Map<string, Record<string, unknown>>();
+
   // Token-Optimized Midnight Delta Sync Job (ID-only delta prompt -> Gemini + Google Search -> max 3 new schemes)
   app.post('/api/jobs/sync-schemes', async (req: Request, res: Response) => {
     try {
@@ -1081,7 +1083,9 @@ async function startServer() {
       const existingSet = new Set(rawIds);
       const compactSlugs = Array.from(existingSet).slice(0, 250).join(',');
       const maxNew = Math.max(1, Math.min(3, Number(req.body?.maxNew) || 3));
+      const runAsync = req.body?.async === true;
 
+      const executeSync = async (): Promise<Record<string, unknown>> => {
       // Step 1 (Scout): Compact ID-only delta discovery prompt (~250 tokens vs ~40k full catalog)
       const scoutPrompt = [
         `Existing scheme slugs already in DB (${existingSet.size}): ${compactSlugs}`,
@@ -1094,7 +1098,7 @@ async function startServer() {
         input: scoutPrompt,
         system_instruction: SYSTEM_BASE,
         tools: [{ type: 'google_search' }],
-        generation_config: { thinking_level: 'low' },
+        generation_config: { thinking_level: 'minimal' },
         store: false,
       });
 
@@ -1115,16 +1119,15 @@ async function startServer() {
         }
       }
 
-      const researchNotes = (grounded.output_text || '').trim().slice(0, 4500);
+      const researchNotes = (grounded.output_text || '').trim().slice(0, 3000);
       if (!researchNotes) {
-        res.json({
+        return {
           newSchemes: [],
           addedCount: 0,
           sources: [],
           promptSlugsSent: existingSet.size,
           tokenOptimization: 'id-only-delta',
-        });
-        return;
+        };
       }
 
       // Step 2 (Verifier/Normalizer): Strict compact JSON array matching Firestore schema
@@ -1375,7 +1378,7 @@ async function startServer() {
         vectorDb.upsert(normalized as unknown as VectorSchemeInput);
       }
 
-      res.json({
+      return {
         newSchemes,
         addedCount: newSchemes.length,
         sources: sources.slice(0, 5),
@@ -1387,11 +1390,74 @@ async function startServer() {
           combinedTotalTokens: scoutTokens + verifierTokens,
         },
         trigger: triggerMode,
-      });
+      };
+      };
+
+      if (runAsync) {
+        if (syncJobs.size > 30) {
+          for (const [k, v] of syncJobs.entries()) {
+            if (v.status !== 'running') syncJobs.delete(k);
+          }
+        }
+        const jobId = `sync_${crypto.randomBytes(6).toString('hex')}`;
+        const initial: Record<string, unknown> = {
+          jobId,
+          status: 'running',
+          startedAt: Date.now(),
+        };
+        syncJobs.set(jobId, initial);
+        void executeSync()
+          .then((report) => {
+            syncJobs.set(jobId, {
+              ...report,
+              jobId,
+              status: 'completed',
+              completedAt: Date.now(),
+            });
+          })
+          .catch((err: unknown) => {
+            syncJobs.set(jobId, {
+              jobId,
+              status: 'failed',
+              completedAt: Date.now(),
+              error: err instanceof Error ? err.message : 'Unable to execute midnight scheme sync.',
+            });
+          });
+        res.status(202).json(initial);
+        return;
+      }
+
+      res.json(await executeSync());
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to execute midnight scheme sync.';
       res.status(502).json({ error: message });
     }
+  });
+
+  app.get('/api/jobs/sync-schemes/:jobId', async (req: Request, res: Response) => {
+    const configuredSecret = (process.env.SYNC_JOB_SECRET || '').trim();
+    const providedSecret =
+      typeof req.headers['x-sync-secret'] === 'string' ? req.headers['x-sync-secret'].trim() : '';
+    const syncAuth = await isAuthorizedSyncJobRequest({
+      configuredSecret,
+      providedSecret,
+      authHeader: req.headers.authorization,
+    });
+    if (!syncAuth.authorized) {
+      res.status(401).json({ error: syncAuth.reason || 'Unauthorized sync job status request.' });
+      return;
+    }
+    const jobId = String(req.params.jobId || '').trim();
+    if (!/^sync_[a-zA-Z0-9]{6,32}$/.test(jobId)) {
+      res.status(400).json({ error: 'Invalid sync job ID.' });
+      return;
+    }
+    const record = syncJobs.get(jobId);
+    if (!record) {
+      res.status(404).json({ error: 'Sync job not found or expired.' });
+      return;
+    }
+    res.json(record);
   });
 
   // Ephemeral Voice Session Token Minting (mirrors Spring Session token minting for Live Voice)
