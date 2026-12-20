@@ -9,7 +9,8 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Capture a photo of your scheme document for transient preparation review.",
-        "NSPhotoLibraryUsageDescription": "Select a document photo for transient preparation review."
+        "NSPhotoLibraryUsageDescription": "Select a document photo for transient preparation review.",
+        "NSMicrophoneUsageDescription": "Speak your scheme eligibility question in your language for voice transcription."
       }
     },
     "android": {

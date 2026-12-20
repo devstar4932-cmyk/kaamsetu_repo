@@ -6,6 +6,7 @@ import { COLORS, RADII } from './src/theme';
 import {
   FALLBACK_OFFLINE_SCHEMES,
   MOBILE_LANGUAGES,
+  redactMobilePii,
   type MobileScheme,
 } from './src/data/schemes';
 import { getMobileStrings } from './src/data/i18n';
@@ -13,9 +14,11 @@ import {
   canUseMobileFeature,
   createDefaultMobileSubscription,
   DEFAULT_MOBILE_MONETIZATION_CONFIG,
+  normalizeMobileSubscriptionForMonth,
   type MobileBillingCycle,
   type MobileGatedFeature,
   type MobileMonetizationConfig,
+  type MobilePaymentMode,
   type MobilePlanId,
   type MobileSubscriptionState,
 } from './src/data/monetization';
@@ -26,13 +29,6 @@ import { VoiceScreen } from './src/screens/VoiceScreen';
 import { DocumentScreen, type MobileSavedDoc } from './src/screens/DocumentScreen';
 import { ReportScreen } from './src/screens/ReportScreen';
 import { PlansScreen } from './src/screens/PlansScreen';
-
-function redactMobilePii(text: string): string {
-  return text
-    .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, '[REDACTED-ID]')
-    .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/gi, '[REDACTED-PAN]')
-    .replace(/\b\d{11,18}\b/g, '[REDACTED-ACCT]');
-}
 
 export default function App() {
   const [route, setRoute] = useState<MobileTabTarget>('home');
@@ -105,18 +101,34 @@ export default function App() {
 
   const handleRecordUsage = (feature: MobileGatedFeature) => {
     setSubscription((prev) => {
+      const normalized = normalizeMobileSubscriptionForMonth(prev);
       if (feature === 'document_scan') {
-        return { ...prev, docScansUsed: prev.docScansUsed + 1 };
+        return { ...normalized, docScansUsed: normalized.docScansUsed + 1 };
       }
       if (feature === 'voice_query') {
-        return { ...prev, voiceQueriesUsed: prev.voiceQueriesUsed + 1 };
+        return { ...normalized, voiceQueriesUsed: normalized.voiceQueriesUsed + 1 };
       }
-      return { ...prev, officialChecksUsed: prev.officialChecksUsed + 1 };
+      if (feature === 'official_verify') {
+        return { ...normalized, officialChecksUsed: normalized.officialChecksUsed + 1 };
+      }
+      return normalized;
     });
   };
 
-  const handleSelectPlan = (planId: MobilePlanId, billingCycle: MobileBillingCycle) => {
-    setSubscription((prev) => ({ ...prev, planId, billingCycle }));
+  const handleSelectPlan = (
+    planId: MobilePlanId,
+    billingCycle: MobileBillingCycle,
+    paymentMeta?: { txId?: string; amountInr?: number; paymentMode?: MobilePaymentMode }
+  ) => {
+    setSubscription((prev) => ({
+      ...normalizeMobileSubscriptionForMonth(prev),
+      planId,
+      billingCycle,
+      status: 'active',
+      amountInr: paymentMeta?.amountInr ?? prev.amountInr,
+      paymentMode: paymentMeta?.paymentMode ?? prev.paymentMode,
+      lastTxId: paymentMeta?.txId ?? prev.lastTxId,
+    }));
     setPaywallReason(null);
   };
 
@@ -163,6 +175,12 @@ export default function App() {
 
   const canUseVault = canUseMobileFeature(
     'document_vault',
+    subscription,
+    monetizationConfig
+  ).allowed;
+
+  const canUseLiveVoice = canUseMobileFeature(
+    'live_voice',
     subscription,
     monetizationConfig
   ).allowed;
@@ -250,6 +268,7 @@ export default function App() {
             onRefreshCatalog={() => void syncFromBackend()}
             onSelectScheme={handleSelectScheme}
             onSchemeDiscovered={handleSchemeDiscovered}
+            onCheckFeatureAccess={handleCheckFeatureAccess}
             strings={strings}
           />
         )}
@@ -257,6 +276,7 @@ export default function App() {
           <VoiceScreen
             activeScheme={activeScheme}
             language={activeLanguage}
+            canUseLiveVoice={canUseLiveVoice}
             onCheckFeatureAccess={handleCheckFeatureAccess}
             onRecordUsage={handleRecordUsage}
             strings={strings}

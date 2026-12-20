@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -8,17 +8,30 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Audio } from 'expo-av';
+import * as FileSystem from 'expo-file-system';
 import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from '../theme';
-import { voiceAsk } from '../api/client';
-import type { MobileLanguage, MobileScheme } from '../data/schemes';
+import {
+  mintVoiceToken,
+  resolveMobileWsUrl,
+  synthesizeSpeech,
+  transcribeAudio,
+  voiceAsk,
+} from '../api/client';
+import {
+  detectMobileSensitiveNumbers,
+  type MobileLanguage,
+  type MobileScheme,
+} from '../data/schemes';
 import type { MobileStrings } from '../data/i18n';
 import type { MobileGatedFeature } from '../data/monetization';
 
 interface VoiceScreenProps {
   activeScheme: MobileScheme;
   language: MobileLanguage;
+  canUseLiveVoice: boolean;
   onCheckFeatureAccess: (feature: MobileGatedFeature) => boolean;
   onRecordUsage: (feature: MobileGatedFeature) => void;
   strings: MobileStrings;
@@ -27,35 +40,83 @@ interface VoiceScreenProps {
 export function VoiceScreen({
   activeScheme,
   language,
+  canUseLiveVoice,
   onCheckFeatureAccess,
   onRecordUsage,
   strings,
 }: VoiceScreenProps) {
+  const [voiceMode, setVoiceMode] = useState<'record' | 'live'>('record');
   const [question, setQuestion] = useState('');
   const [transcript, setTranscript] = useState(
     `What papers are missing for ${activeScheme.shortName}, and is my bank link ready?`
   );
   const [answer, setAnswer] = useState(
-    `Tap a quick question or ask in ${language.label} to get spoken-friendly guidance from the Spring Boot KaamSetu backend.`
+    `Tap the mic to speak in ${language.label} or ask a question below to get guidance from the KaamSetu backend.`
   );
   const [answerSource, setAnswerSource] = useState<string | null>(null);
   const [followUps, setFollowUps] = useState<string[]>([
     `What papers are needed for ${activeScheme.shortName}?`,
     'How do I check if my bank is Aadhaar-seeded for DBT?',
   ]);
+  const [recording, setRecording] = useState<Audio.Recording | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [liveConnecting, setLiveConnecting] = useState(false);
+  const [liveConnected, setLiveConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const soundRef = useRef<Audio.Sound | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const recordingRef = useRef<Audio.Recording | null>(null);
+
+  const stopPlayback = async () => {
+    Speech.stop();
+    if (soundRef.current) {
+      try {
+        await soundRef.current.stopAsync();
+        await soundRef.current.unloadAsync();
+      } catch {
+        // Ignore sound cleanup errors
+      }
+      soundRef.current = null;
+    }
+    setSpeaking(false);
+  };
+
+  const closeLiveSocket = () => {
+    if (wsRef.current) {
+      try {
+        wsRef.current.close(1000, 'Client disconnected');
+      } catch {
+        // Ignore close errors
+      }
+      wsRef.current = null;
+    }
+    setLiveConnected(false);
+    setLiveConnecting(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      void stopPlayback();
+      closeLiveSocket();
+      if (recordingRef.current) {
+        void recordingRef.current.stopAndUnloadAsync().catch(() => {});
+        recordingRef.current = null;
+      }
+    };
+  }, []);
 
   // Reset prompts cleanly when scheme or language switches
   useEffect(() => {
-    Speech.stop();
-    setSpeaking(false);
+    void stopPlayback();
+    closeLiveSocket();
     setError(null);
     setAnswerSource(null);
     setTranscript(`What papers are needed for ${activeScheme.shortName}?`);
     setAnswer(
-      `Tap a quick question or ask in ${language.label} for ${activeScheme.name}.`
+      `Tap the mic to speak in ${language.label} for ${activeScheme.name}.`
     );
     setFollowUps([
       `What papers are needed for ${activeScheme.shortName}?`,
@@ -66,6 +127,20 @@ export function VoiceScreen({
   const ask = async (qText: string) => {
     const clean = qText.trim();
     if (!clean || loading) return;
+
+    const pii = detectMobileSensitiveNumbers(clean);
+    if (pii) {
+      setError(pii);
+      return;
+    }
+
+    if (voiceMode === 'live' && liveConnected && wsRef.current?.readyState === WebSocket.OPEN) {
+      setTranscript(clean);
+      setError(null);
+      wsRef.current.send(JSON.stringify({ type: 'text', text: clean }));
+      return;
+    }
+
     if (!onCheckFeatureAccess('voice_query')) {
       return;
     }
@@ -94,19 +169,212 @@ export function VoiceScreen({
       }
       onRecordUsage('voice_query');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to reach Spring Boot backend.');
+      setError(err instanceof Error ? err.message : 'Unable to reach KaamSetu backend.');
     } finally {
       setLoading(false);
     }
   };
 
-  const toggleSpeak = () => {
+  const toggleLiveVoice = async () => {
+    if (liveConnected || liveConnecting) {
+      closeLiveSocket();
+      return;
+    }
+    if (!onCheckFeatureAccess('live_voice')) {
+      return;
+    }
+    await stopPlayback();
+    setError(null);
+    setLiveConnecting(true);
+
+    try {
+      const minted = await mintVoiceToken({
+        languageName: language.label,
+        schemeName: activeScheme.name,
+        schemePortal: activeScheme.portalLabel,
+      });
+      const url = resolveMobileWsUrl(
+        `${minted.wsPath || '/ws/live'}?token=${encodeURIComponent(minted.token)}`
+      );
+      const ws = new WebSocket(url);
+      wsRef.current = ws;
+
+      let ready = false;
+      let errReported = false;
+      let outBuf = '';
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(String(event.data)) as {
+            type?: string;
+            ready?: boolean;
+            text?: string;
+            outputTranscript?: string;
+            inputTranscript?: string;
+            message?: string;
+            error?: string;
+          };
+          if ((msg.ready || msg.type === 'ready') && !ready) {
+            ready = true;
+            setLiveConnecting(false);
+            setLiveConnected(true);
+            setAnswer(
+              `Live Voice connected in ${language.label}. Send a question below or use Record & Ask to speak by mic.`
+            );
+          }
+          if (msg.error || msg.type === 'error') {
+            errReported = true;
+            setError(msg.error || msg.message || 'Live Voice error.');
+            if (!ready) closeLiveSocket();
+            return;
+          }
+          const inTx = msg.inputTranscript || (msg.type === 'input_transcript' ? msg.text : undefined);
+          if (inTx) setTranscript(inTx);
+          const outTx =
+            msg.outputTranscript || (msg.type === 'output_transcript' ? msg.text : undefined);
+          if (outTx) {
+            outBuf = `${outBuf} ${outTx}`.trim();
+            setAnswer(outBuf);
+          }
+        } catch {
+          // Ignore malformed WS frame
+        }
+      };
+
+      ws.onerror = () => {
+        if (!errReported) {
+          errReported = true;
+          setError('Live Voice WebSocket connection failed. Use Record & Ask mode.');
+        }
+        closeLiveSocket();
+      };
+
+      ws.onclose = (ev) => {
+        if (!errReported && (!ready || (ev.code !== 1000 && ev.code !== 1005))) {
+          setError(
+            ev.reason ||
+              `Live Voice closed unexpectedly (code ${ev.code || 1006}). Try Record & Ask.`
+          );
+        }
+        closeLiveSocket();
+      };
+    } catch (err) {
+      closeLiveSocket();
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not start Live Voice session. Try Record & Ask.'
+      );
+    }
+  };
+
+  const handleMicPress = async () => {
+    if (voiceMode === 'live') {
+      await toggleLiveVoice();
+      return;
+    }
+    if (loading || transcribing) return;
+
+    // Stop active recording -> transcribe via Gemini 3.5 Transcribe -> voiceAsk
+    if (recording) {
+      setRecording(null);
+      recordingRef.current = null;
+      setTranscribing(true);
+      setError(null);
+      try {
+        await recording.stopAndUnloadAsync();
+        const uri = recording.getURI();
+        if (!uri) {
+          setError('No audio file recorded. Tap the mic and speak clearly.');
+          return;
+        }
+        const audioBase64 = await FileSystem.readAsStringAsync(uri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        const mimeType = uri.endsWith('.m4a') || uri.endsWith('.mp4') ? 'audio/mp4' : 'audio/webm';
+        const tx = await transcribeAudio({
+          audioBase64,
+          mimeType,
+          languageName: language.label,
+        });
+        if (tx.privacyWarning) {
+          setError(tx.privacyWarning);
+        }
+        if (tx.transcript?.trim()) {
+          await ask(tx.transcript);
+        } else {
+          setError('Could not hear speech clearly. Please try again or type below.');
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Unable to transcribe audio. Type your question below.'
+        );
+      } finally {
+        setTranscribing(false);
+      }
+      return;
+    }
+
+    // Start real native microphone recording
+    try {
+      await stopPlayback();
+      setError(null);
+      const perm = await Audio.requestPermissionsAsync();
+      if (!perm.granted) {
+        setError('Microphone permission denied. Allow mic access in device Settings or type below.');
+        return;
+      }
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+      });
+      const { recording: created } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY
+      );
+      recordingRef.current = created;
+      setRecording(created);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Microphone capture unavailable. You can type your question below.'
+      );
+    }
+  };
+
+  const toggleSpeak = async () => {
     if (speaking) {
-      Speech.stop();
-      setSpeaking(false);
+      await stopPlayback();
       return;
     }
     setSpeaking(true);
+    try {
+      const tts = await synthesizeSpeech({ text: answer, language: language.bcp47 });
+      if (tts.audioBase64 && FileSystem.cacheDirectory) {
+        const outUri = `${FileSystem.cacheDirectory}kaamsetu_tts_${Date.now()}.wav`;
+        await FileSystem.writeAsStringAsync(outUri, tts.audioBase64, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: false,
+          playsInSilentModeIOS: true,
+        });
+        const { sound } = await Audio.Sound.createAsync(
+          { uri: outUri },
+          { shouldPlay: true },
+          (status) => {
+            if (status.isLoaded && status.didJustFinish) {
+              void stopPlayback();
+            }
+          }
+        );
+        soundRef.current = sound;
+        return;
+      }
+    } catch {
+      // Fallback to native Speech API if offline or TTS unavailable
+    }
+
     Speech.speak(answer, {
       language: language.bcp47,
       rate: 0.94,
@@ -140,21 +408,60 @@ export function VoiceScreen({
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {/* Mode Toggle synced with Web App */}
+      <View style={styles.modeRow}>
+        <TouchableOpacity
+          style={[styles.modeChip, voiceMode === 'record' && styles.modeChipActive]}
+          onPress={() => {
+            closeLiveSocket();
+            setVoiceMode('record');
+          }}
+        >
+          <Text style={[styles.modeChipText, voiceMode === 'record' && styles.modeChipTextActive]}>
+            Record &amp; Ask
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.modeChip, voiceMode === 'live' && styles.modeChipActive]}
+          onPress={() => setVoiceMode('live')}
+        >
+          <Ionicons
+            name={canUseLiveVoice ? 'radio-outline' : 'lock-closed-outline'}
+            size={13}
+            color={voiceMode === 'live' ? COLORS.onPrimary : COLORS.onSurfaceVariant}
+          />
+          <Text style={[styles.modeChipText, voiceMode === 'live' && styles.modeChipTextActive]}>
+            Live Voice
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       {/* Mic CTA Hero */}
       <View style={styles.micCard}>
         <TouchableOpacity
-          style={styles.micCircle}
+          style={[
+            styles.micCircle,
+            (Boolean(recording) || liveConnected) && styles.micCircleActive,
+          ]}
           activeOpacity={0.85}
-          onPress={() => void ask(question.trim() || followUps[0])}
+          onPress={() => void handleMicPress()}
         >
-          {loading ? (
+          {loading || transcribing || liveConnecting ? (
             <ActivityIndicator color={COLORS.onPrimary} size="large" />
+          ) : recording || liveConnected ? (
+            <Ionicons name="stop" size={34} color={COLORS.onPrimary} />
           ) : (
             <Ionicons name="mic" size={38} color={COLORS.onPrimary} />
           )}
         </TouchableOpacity>
         <Text style={styles.micTitle}>
-          {strings.voice.tapMicPrefix} {language.native}
+          {recording
+            ? 'Listening... Tap to stop & ask'
+            : transcribing
+              ? `Transcribing in ${language.native}...`
+              : liveConnected
+                ? `Live Voice Connected (${language.native})`
+                : `${strings.voice.tapMicPrefix} ${language.native}`}
         </Text>
         <Text style={styles.micSub}>{strings.voice.micSub}</Text>
 
@@ -196,7 +503,7 @@ export function VoiceScreen({
           <Text style={styles.answerHeading}>
             {strings.voice.answerHeading} ({activeScheme.shortName})
           </Text>
-          <TouchableOpacity style={styles.listenBtn} onPress={toggleSpeak}>
+          <TouchableOpacity style={styles.listenBtn} onPress={() => void toggleSpeak()}>
             <Ionicons name={speaking ? 'stop' : 'volume-high'} size={15} color={COLORS.onPrimary} />
             <Text style={styles.listenText}>
               {speaking ? strings.voice.stop : strings.voice.listen}
@@ -246,6 +553,27 @@ export function VoiceScreen({
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.surface },
   content: { padding: 16, gap: 14, paddingBottom: 28 },
+  modeRow: {
+    flexDirection: 'row',
+    alignSelf: 'center',
+    backgroundColor: COLORS.surfaceLow,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    padding: 3,
+    gap: 4,
+  },
+  modeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+  },
+  modeChipActive: { backgroundColor: COLORS.primary },
+  modeChipText: { fontSize: 12, fontWeight: '700', color: COLORS.onSurfaceVariant },
+  modeChipTextActive: { color: COLORS.onPrimary },
   micCard: {
     backgroundColor: COLORS.surfaceLowest,
     borderRadius: RADII.card,
@@ -263,7 +591,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  micTitle: { fontSize: 18, fontWeight: '700', color: COLORS.onSurface },
+  micCircleActive: {
+    backgroundColor: COLORS.secondary,
+  },
+  micTitle: { fontSize: 18, fontWeight: '700', color: COLORS.onSurface, textAlign: 'center' },
   micSub: { fontSize: 12, color: COLORS.onSurfaceVariant, textAlign: 'center', lineHeight: 17 },
   inputRow: { flexDirection: 'row', width: '100%', gap: 8, marginTop: 4 },
   input: {

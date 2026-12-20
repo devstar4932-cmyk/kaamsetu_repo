@@ -21,6 +21,7 @@ interface DirectoryScreenProps {
   onRefreshCatalog: () => void;
   onSelectScheme: (schemeId: string, destination: 'voice' | 'document' | 'report') => void;
   onSchemeDiscovered?: (scheme: MobileScheme) => void;
+  onCheckFeatureAccess?: (feature: 'scheme_discovery') => boolean;
   strings: MobileStrings;
 }
 
@@ -30,6 +31,7 @@ export function DirectoryScreen({
   onRefreshCatalog,
   onSelectScheme,
   onSchemeDiscovered,
+  onCheckFeatureAccess,
   strings,
 }: DirectoryScreenProps) {
   const [query, setQuery] = useState('');
@@ -101,6 +103,9 @@ export function DirectoryScreen({
   const handleDiscoverMissing = async () => {
     const clean = query.trim();
     if (clean.length < 3 || discovering) return;
+    if (onCheckFeatureAccess && !onCheckFeatureAccess('scheme_discovery')) {
+      return;
+    }
     setDiscovering(true);
     setDiscoverError(null);
     setDiscoveredInfo(null);

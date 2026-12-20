@@ -1,10 +1,17 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isSafeHttpUrl, normalizeApiScheme } from './schemes.ts';
+import {
+  detectMobileSensitiveNumbers,
+  isSafeHttpUrl,
+  MOBILE_LANGUAGES,
+  normalizeApiScheme,
+  redactMobilePii,
+} from './schemes.ts';
 import {
   canUseMobileFeature,
   createDefaultMobileSubscription,
   DEFAULT_MOBILE_MONETIZATION_CONFIG,
+  getMobileServicesForPlan,
   normalizeMonetizationConfig,
 } from './monetization.ts';
 import { getMobileStrings } from './i18n.ts';
@@ -66,7 +73,7 @@ describe('mobile-react-native sync logic', () => {
     assert.equal(normalized.portalUrl, 'https://www.india.gov.in');
   });
 
-  it('enforces monetization gates and unlocks on Plus plan', () => {
+  it('enforces monetization gates and dynamic Admin planServices matrix across plans', () => {
     const cfg = normalizeMonetizationConfig({
       plusPriceInr: 79,
       freeDocScanLimit: 1,
@@ -84,6 +91,8 @@ describe('mobile-react-native sync logic', () => {
     );
     assert.equal(canUseMobileFeature('official_verify', freeSub, cfg).allowed, false);
     assert.equal(canUseMobileFeature('document_vault', freeSub, cfg).allowed, false);
+    assert.equal(canUseMobileFeature('live_voice', freeSub, cfg).allowed, false);
+    assert.equal(canUseMobileFeature('scheme_discovery', freeSub, cfg).allowed, true);
 
     const unlockedVaultCfg = normalizeMonetizationConfig({ gateDocumentVault: false });
     assert.equal(canUseMobileFeature('document_vault', freeSub, unlockedVaultCfg).allowed, true);
@@ -92,9 +101,38 @@ describe('mobile-react-native sync logic', () => {
     assert.equal(canUseMobileFeature('document_scan', plusSub, cfg).allowed, true);
     assert.equal(canUseMobileFeature('official_verify', plusSub, cfg).allowed, true);
     assert.equal(canUseMobileFeature('document_vault', plusSub, cfg).allowed, true);
+    assert.equal(canUseMobileFeature('live_voice', plusSub, cfg).allowed, true);
+    assert.equal(canUseMobileFeature('multi_citizen_desk', plusSub, cfg).allowed, false);
+
+    // Admin moves official_verify strictly to csc_partner and adds a custom feature
+    const adminUpdatedCfg = normalizeMonetizationConfig({
+      planServices: [
+        { key: 'official_verify', plans: ['csc_partner'] },
+        {
+          key: 'whatsapp_alerts',
+          name: 'WhatsApp Scheme Deadline Alerts',
+          description: 'Deadline notifications for saved schemes.',
+          plans: ['plus', 'csc_partner'],
+        },
+      ],
+    });
+    assert.equal(canUseMobileFeature('official_verify', plusSub, adminUpdatedCfg).allowed, false);
+    assert.equal(
+      canUseMobileFeature('official_verify', { ...freeSub, planId: 'csc_partner' }, adminUpdatedCfg)
+        .allowed,
+      true
+    );
+    const plusServices = getMobileServicesForPlan('plus', adminUpdatedCfg);
+    assert.ok(plusServices.some((s) => s.key === 'whatsapp_alerts'));
   });
 
-  it('returns translated mobile UI strings for Hindi and defaults cleanly', () => {
+  it('syncs all 23 Indian languages, PII detection/redaction, and i18n defaults', () => {
+    assert.equal(MOBILE_LANGUAGES.length, 23);
+    assert.ok(detectMobileSensitiveNumbers('My Aadhaar is 1234 5678 9012'));
+    assert.equal(
+      redactMobilePii('ID 1234 5678 9012 and PAN ABCDE1234F'),
+      'ID [REDACTED-ID] and PAN [REDACTED-PAN]'
+    );
     assert.equal(getMobileStrings('hi').tabs.schemes, 'योजनाएँ');
     assert.equal(getMobileStrings('en').tabs.schemes, 'Schemes');
     assert.equal(DEFAULT_MOBILE_MONETIZATION_CONFIG.plusPriceInr, 49);

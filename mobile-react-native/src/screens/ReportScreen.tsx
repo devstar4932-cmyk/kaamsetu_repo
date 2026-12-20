@@ -55,6 +55,9 @@ export function ReportScreen({
   };
 
   const handleShare = async () => {
+    if (!onCheckFeatureAccess('print_export')) {
+      return;
+    }
     const lines = [
       `KaamSetu Readiness Report — ${activeScheme.name}`,
       `Official portal: ${activeScheme.portalUrl}`,

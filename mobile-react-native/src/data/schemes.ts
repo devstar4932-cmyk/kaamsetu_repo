@@ -41,7 +41,7 @@ export interface MobileScheme {
 }
 
 export interface MobileLanguage {
-  code: 'en' | 'hi' | 'mr' | 'bn' | 'te' | 'ta' | 'kn' | 'gu';
+  code: string;
   label: string;
   native: string;
   bcp47: string;
@@ -54,9 +54,44 @@ export const MOBILE_LANGUAGES: MobileLanguage[] = [
   { code: 'bn', label: 'Bengali', native: 'বাংলা', bcp47: 'bn-IN' },
   { code: 'te', label: 'Telugu', native: 'తెలుగు', bcp47: 'te-IN' },
   { code: 'ta', label: 'Tamil', native: 'தமிழ்', bcp47: 'ta-IN' },
-  { code: 'kn', label: 'Kannada', native: 'ಕನ್ನಡ', bcp47: 'kn-IN' },
   { code: 'gu', label: 'Gujarati', native: 'ગુજરાતી', bcp47: 'gu-IN' },
+  { code: 'kn', label: 'Kannada', native: 'ಕನ್ನಡ', bcp47: 'kn-IN' },
+  { code: 'ml', label: 'Malayalam', native: 'മലയാളം', bcp47: 'ml-IN' },
+  { code: 'pa', label: 'Punjabi', native: 'ਪੰਜਾਬੀ', bcp47: 'pa-IN' },
+  { code: 'or', label: 'Odia', native: 'ଓଡ଼ିଆ', bcp47: 'or-IN' },
+  { code: 'as', label: 'Assamese', native: 'অসমীয়া', bcp47: 'as-IN' },
+  { code: 'ur', label: 'Urdu', native: 'اردو', bcp47: 'ur-IN' },
+  { code: 'ne', label: 'Nepali', native: 'नेपाली', bcp47: 'ne-NP' },
+  { code: 'sa', label: 'Sanskrit', native: 'संस्कृतम्', bcp47: 'sa-IN' },
+  { code: 'mai', label: 'Maithili', native: 'मैथिली', bcp47: 'hi-IN' },
+  { code: 'kok', label: 'Konkani', native: 'कोंकणी', bcp47: 'kok-IN' },
+  { code: 'doi', label: 'Dogri', native: 'डोगरी', bcp47: 'hi-IN' },
+  { code: 'mni', label: 'Manipuri', native: 'মৈতৈলোন্', bcp47: 'bn-IN' },
+  { code: 'brx', label: 'Bodo', native: 'बड़ो', bcp47: 'hi-IN' },
+  { code: 'sat', label: 'Santali', native: 'ᱥᱟᱱᱛᱟᱲᱤ', bcp47: 'hi-IN' },
+  { code: 'ks', label: 'Kashmiri', native: 'कश्मीरी', bcp47: 'ur-IN' },
+  { code: 'sd', label: 'Sindhi', native: 'सिंधी', bcp47: 'sd-IN' },
 ];
+
+export function detectMobileSensitiveNumbers(text: string): string | null {
+  if (/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/.test(text)) {
+    return 'Aadhaar-like 12-digit numbers should not be typed or spoken. Please mask or remove it before continuing.';
+  }
+  if (/\b[A-Z]{5}\d{4}[A-Z]\b/i.test(text)) {
+    return 'PAN-like IDs do not need to be shared here. Remove the ID and continue.';
+  }
+  if (/\b\d{11,18}\b/.test(text)) {
+    return 'Bank account-like numbers should not be shared with the assistant.';
+  }
+  return null;
+}
+
+export function redactMobilePii(text: string): string {
+  return text
+    .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, '[REDACTED-ID]')
+    .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/gi, '[REDACTED-PAN]')
+    .replace(/\b\d{11,18}\b/g, '[REDACTED-ACCT]');
+}
 
 export function isSafeHttpUrl(url: string | undefined | null): boolean {
   if (!url) return false;

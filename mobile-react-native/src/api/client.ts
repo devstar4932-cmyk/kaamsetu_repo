@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { normalizeApiScheme, type MobileScheme } from '../data/schemes';
 import {
   normalizeMonetizationConfig,
+  type MobileBillingCycle,
   type MobileMonetizationConfig,
 } from '../data/monetization';
 
@@ -15,6 +16,12 @@ const ENV_API_BASE_URL =
   typeof process !== 'undefined' ? process?.env?.EXPO_PUBLIC_API_BASE_URL : undefined;
 
 export const API_BASE_URL = (ENV_API_BASE_URL || DEFAULT_SPRING_BOOT_URL).replace(/\/+$/, '');
+
+export function resolveMobileWsUrl(pathWithQuery: string): string {
+  const clean = pathWithQuery.startsWith('/') ? pathWithQuery : `/${pathWithQuery}`;
+  const wsBase = API_BASE_URL.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+  return `${wsBase}${clean}`;
+}
 
 export interface VoiceAskResponse {
   answer: string;
@@ -59,6 +66,39 @@ export interface VectorSearchResponse {
   hits: VectorSearchHit[];
 }
 
+export interface MobilePaymentGatewayConfig {
+  gateway: 'razorpay';
+  liveMode: boolean;
+  sandboxEnabled: boolean;
+  keyId: string;
+  currency: string;
+  merchantName: string;
+  webhookConfigured: boolean;
+  emailMicroservice: string;
+}
+
+export interface MobilePaymentOrder {
+  mode: 'razorpay' | 'sandbox';
+  gateway: 'razorpay';
+  keyId?: string;
+  orderId: string;
+  receipt?: string;
+  amountInr: number;
+  amountPaise: number;
+  currency: string;
+  merchantName: string;
+}
+
+export interface MobileVerifiedPayment {
+  verified: boolean;
+  mode: 'razorpay' | 'sandbox';
+  txId: string;
+  orderId: string;
+  amountInr: number;
+  paymentMode: 'razorpay' | 'test_upi' | 'test_card';
+  emailQueued: boolean;
+}
+
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method: 'GET',
@@ -92,6 +132,24 @@ export function voiceAsk(params: {
   checklistSummary: string;
 }): Promise<VoiceAskResponse> {
   return postJson<VoiceAskResponse>('/api/voice-ask', params);
+}
+
+export function chatWorkspace(params: {
+  message: string;
+  history: Array<{ role: 'user' | 'assistant'; text: string }>;
+  languageName: string;
+  schemeName: string;
+  schemePortal: string;
+  checklistSummary: string;
+}): Promise<{ answer: string; privacyWarning?: string | null; source?: string }> {
+  return postJson('/api/chat', params);
+}
+
+export function synthesizeSpeech(params: {
+  text: string;
+  language: string;
+}): Promise<{ audioBase64: string; mimeType: string }> {
+  return postJson('/api/tts', params);
 }
 
 export function extractDocument(params: {
@@ -183,12 +241,64 @@ export async function vectorSearchSchemes(
 }
 
 /**
- * Loads live monetization pricing & feature gate switches published by the Owner Admin app
+ * Loads live monetization pricing, planServices matrix & feature gate switches published by the Owner Admin app
  * via Spring Boot `GET /api/config/monetization` (backed by Firestore `app_config/monetization`).
  */
 export async function fetchMonetizationConfig(): Promise<MobileMonetizationConfig> {
   const data = await getJson<Record<string, unknown>>('/api/config/monetization');
   return normalizeMonetizationConfig(data);
+}
+
+export async function fetchPaymentGatewayConfig(): Promise<MobilePaymentGatewayConfig> {
+  try {
+    const data = await getJson<Record<string, unknown>>('/api/payments/config');
+    const liveMode = Boolean(data.liveMode) && Boolean(data.keyId);
+    return {
+      gateway: 'razorpay',
+      liveMode,
+      sandboxEnabled: typeof data.sandboxEnabled === 'boolean' ? data.sandboxEnabled : !liveMode,
+      keyId: liveMode ? String(data.keyId || '').trim() : '',
+      currency: String(data.currency || 'INR'),
+      merchantName: String(data.merchantName || 'KaamSetu'),
+      webhookConfigured: Boolean(data.webhookConfigured),
+      emailMicroservice: String(data.emailMicroservice || 'not-configured'),
+    };
+  } catch {
+    return {
+      gateway: 'razorpay',
+      liveMode: false,
+      sandboxEnabled: true,
+      keyId: '',
+      currency: 'INR',
+      merchantName: 'KaamSetu',
+      webhookConfigured: false,
+      emailMicroservice: 'not-configured',
+    };
+  }
+}
+
+export function createPaymentOrder(params: {
+  planId: 'plus' | 'csc_partner';
+  billingCycle: MobileBillingCycle;
+  userId?: string;
+  userEmail?: string;
+  userName?: string;
+}): Promise<MobilePaymentOrder> {
+  return postJson<MobilePaymentOrder>('/api/payments/create-order', params);
+}
+
+export function verifyPaymentOrder(params: {
+  mode: 'razorpay' | 'sandbox';
+  orderId: string;
+  paymentId?: string;
+  signature?: string;
+  planId: 'plus' | 'csc_partner';
+  billingCycle: MobileBillingCycle;
+  paymentMode: 'razorpay' | 'test_upi' | 'test_card';
+  userEmail?: string;
+  userName?: string;
+}): Promise<MobileVerifiedPayment> {
+  return postJson<MobileVerifiedPayment>('/api/payments/verify', params);
 }
 
 export interface DiscoverSchemeResponse {

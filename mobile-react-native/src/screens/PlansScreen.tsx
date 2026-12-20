@@ -1,21 +1,41 @@
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADII } from '../theme';
 import {
   getMobilePlanPriceInr,
+  getMobileServicesForPlan,
   type MobileBillingCycle,
   type MobileMonetizationConfig,
+  type MobilePaymentMode,
   type MobilePlanId,
   type MobileSubscriptionState,
 } from '../data/monetization';
+import {
+  createPaymentOrder,
+  fetchPaymentGatewayConfig,
+  verifyPaymentOrder,
+  type MobilePaymentGatewayConfig,
+} from '../api/client';
 import type { MobileStrings } from '../data/i18n';
 
 interface PlansScreenProps {
   config: MobileMonetizationConfig;
   subscription: MobileSubscriptionState;
   paywallReason: string | null;
-  onSelectPlan: (planId: MobilePlanId, cycle: MobileBillingCycle) => void;
+  onSelectPlan: (
+    planId: MobilePlanId,
+    cycle: MobileBillingCycle,
+    paymentMeta?: { txId?: string; amountInr?: number; paymentMode?: MobilePaymentMode }
+  ) => void;
   onBackHome: () => void;
   strings: MobileStrings;
 }
@@ -29,6 +49,26 @@ export function PlansScreen({
   strings,
 }: PlansScreenProps) {
   const [cycle, setCycle] = useState<MobileBillingCycle>(subscription.billingCycle);
+  const [gatewayCfg, setGatewayCfg] = useState<MobilePaymentGatewayConfig | null>(null);
+  const [receiptEmail, setReceiptEmail] = useState('');
+  const [sandboxMethod, setSandboxMethod] = useState<'test_upi' | 'test_card'>('test_upi');
+  const [processingPlan, setProcessingPlan] = useState<MobilePlanId | null>(null);
+  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPaymentGatewayConfig().then((cfg) => {
+      if (!cancelled) setGatewayCfg(cfg);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const freeServices = getMobileServicesForPlan('free', config);
+  const plusServices = getMobileServicesForPlan('plus', config);
+  const cscServices = getMobileServicesForPlan('csc_partner', config);
 
   const plans: Array<{
     id: MobilePlanId;
@@ -45,6 +85,7 @@ export function PlansScreen({
         'Browse all Central & State schemes (Vector DB)',
         `${config.freeDocScanLimit} AI document scan / month`,
         `${config.freeVoiceQueryLimit} voice questions / month`,
+        ...freeServices.map((s) => s.name),
       ],
     },
     {
@@ -52,24 +93,88 @@ export function PlansScreen({
       title: strings.plans.plusTitle,
       price: getMobilePlanPriceInr('plus', cycle, config),
       highlight: true,
-      perks: [
-        'Unlimited camera & gallery document scans',
-        'Unlimited multilingual voice guidance',
-        'Live .gov.in official rules verification',
-        'Private Document Vault (save & reuse verified papers)',
-      ],
+      perks:
+        plusServices.length > 0
+          ? plusServices.map((s) => s.name)
+          : [
+              'Unlimited AI Document Scan (Zero-PII)',
+              'Unlimited Voice & Chat AI Queries',
+              'Live .gov.in Official Rules Verification',
+            ],
     },
     {
       id: 'csc_partner',
       title: strings.plans.cscTitle,
       price: getMobilePlanPriceInr('csc_partner', cycle, config),
-      perks: [
-        'Everything in KaamSetu Plus',
-        'Multi-applicant CSC / Jan Seva workflow',
-        'Priority official portal checks',
-      ],
+      perks:
+        cscServices.length > 0
+          ? cscServices.map((s) => s.name)
+          : [
+              'Everything in KaamSetu Plus',
+              'CSC / Jan Seva Multi-Citizen Operator Desk',
+            ],
     },
   ];
+
+  const handleActivate = async (planId: MobilePlanId) => {
+    setPaymentError(null);
+    setPaymentNotice(null);
+
+    if (planId === 'free') {
+      onSelectPlan('free', cycle, { amountInr: 0, paymentMode: 'free' });
+      setPaymentNotice('Switched back to Free Citizen plan.');
+      return;
+    }
+
+    setProcessingPlan(planId);
+    try {
+      const cleanEmail = receiptEmail.trim();
+      const order = await createPaymentOrder({
+        planId,
+        billingCycle: cycle,
+        userEmail: cleanEmail || undefined,
+      });
+
+      const methodToUse: 'razorpay' | 'test_upi' | 'test_card' =
+        order.mode === 'razorpay' ? 'razorpay' : sandboxMethod;
+
+      if (order.mode === 'razorpay') {
+        throw new Error(
+          `Razorpay Live order created (${order.orderId}). Complete Razorpay web checkout on the web app or enable sandbox test mode.`
+        );
+      }
+
+      const verified = await verifyPaymentOrder({
+        mode: 'sandbox',
+        orderId: order.orderId,
+        planId,
+        billingCycle: cycle,
+        paymentMode: methodToUse,
+        userEmail: cleanEmail || undefined,
+      });
+
+      if (!verified.verified) {
+        throw new Error('Payment could not be verified by backend.');
+      }
+
+      onSelectPlan(planId, cycle, {
+        txId: verified.txId,
+        amountInr: verified.amountInr,
+        paymentMode: verified.paymentMode,
+      });
+      setPaymentNotice(
+        `Activated ${planId === 'plus' ? 'KaamSetu Plus' : 'CSC Partner'} (₹${verified.amountInr} · Tx ${verified.txId})${
+          verified.emailQueued ? ' · Receipt email queued.' : '.'
+        }`
+      );
+    } catch (err) {
+      setPaymentError(
+        err instanceof Error ? err.message : 'Unable to complete subscription checkout right now.'
+      );
+    } finally {
+      setProcessingPlan(null);
+    }
+  };
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -82,6 +187,15 @@ export function PlansScreen({
           <Text style={styles.paywallText}>{paywallReason}</Text>
         </View>
       ) : null}
+
+      {paymentNotice ? (
+        <View style={styles.successBanner}>
+          <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.onSuccessContainer} />
+          <Text style={styles.successText}>{paymentNotice}</Text>
+        </View>
+      ) : null}
+
+      {paymentError ? <Text style={styles.errorText}>{paymentError}</Text> : null}
 
       {/* Monthly / Yearly Toggle */}
       <View style={styles.cycleRow}>
@@ -96,6 +210,42 @@ export function PlansScreen({
             </Text>
           </TouchableOpacity>
         ))}
+      </View>
+
+      {/* Checkout Details synced with Spring Boot Payments + Email Microservice */}
+      <View style={styles.usageCard}>
+        <Text style={styles.usageTitle}>
+          Payment &amp; Receipt ({gatewayCfg?.liveMode ? 'Razorpay Live' : 'Sandbox Checkout'})
+        </Text>
+        <TextInput
+          style={styles.emailInput}
+          value={receiptEmail}
+          onChangeText={setReceiptEmail}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          placeholder="Optional email for activation receipt"
+          placeholderTextColor={COLORS.onSurfaceVariant}
+        />
+        {!gatewayCfg?.liveMode && (
+          <View style={styles.methodRow}>
+            {(['test_upi', 'test_card'] as const).map((m) => (
+              <TouchableOpacity
+                key={m}
+                style={[styles.methodChip, sandboxMethod === m && styles.methodChipActive]}
+                onPress={() => setSandboxMethod(m)}
+              >
+                <Text
+                  style={[
+                    styles.methodChipText,
+                    sandboxMethod === m && styles.methodChipTextActive,
+                  ]}
+                >
+                  {m === 'test_upi' ? 'Test UPI (₹ Instant)' : 'Test Card (Demo)'}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
       </View>
 
       {/* Usage Summary */}
@@ -113,9 +263,10 @@ export function PlansScreen({
         </View>
       </View>
 
-      {/* Plan Cards */}
+      {/* Plan Cards rendered dynamically from Admin planServices matrix */}
       {plans.map((plan) => {
         const isCurrent = subscription.planId === plan.id;
+        const isBusy = processingPlan === plan.id;
         return (
           <View
             key={plan.id}
@@ -142,21 +293,25 @@ export function PlansScreen({
                 styles.planBtn,
                 isCurrent ? styles.planBtnActive : plan.id === 'free' ? styles.planBtnOutline : null,
               ]}
-              disabled={isCurrent}
-              onPress={() => onSelectPlan(plan.id, cycle)}
+              disabled={isCurrent || processingPlan !== null}
+              onPress={() => void handleActivate(plan.id)}
             >
-              <Text
-                style={[
-                  styles.planBtnText,
-                  isCurrent || plan.id === 'free' ? styles.planBtnTextDark : null,
-                ]}
-              >
-                {isCurrent
-                  ? strings.plans.currentPlan
-                  : plan.id === 'free'
-                    ? strings.plans.switchFree
-                    : strings.plans.activatePlan}
-              </Text>
+              {isBusy ? (
+                <ActivityIndicator size="small" color={COLORS.onPrimary} />
+              ) : (
+                <Text
+                  style={[
+                    styles.planBtnText,
+                    isCurrent || plan.id === 'free' ? styles.planBtnTextDark : null,
+                  ]}
+                >
+                  {isCurrent
+                    ? strings.plans.currentPlan
+                    : plan.id === 'free'
+                      ? strings.plans.switchFree
+                      : `${strings.plans.activatePlan} (₹${plan.price})`}
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         );
@@ -183,6 +338,16 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   paywallText: { flex: 1, fontSize: 12, fontWeight: '600', color: COLORS.onWarningContainer },
+  successBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.successContainer,
+    borderRadius: RADII.md,
+    padding: 12,
+  },
+  successText: { flex: 1, fontSize: 12, fontWeight: '600', color: COLORS.onSuccessContainer },
+  errorText: { fontSize: 12, fontWeight: '600', color: COLORS.error },
   cycleRow: {
     flexDirection: 'row',
     backgroundColor: COLORS.surfaceLow,
@@ -206,11 +371,35 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.outlineVariant,
     padding: 12,
-    gap: 6,
+    gap: 8,
   },
   usageTitle: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   usageRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   usageItem: { fontSize: 12, color: COLORS.onSurface, fontWeight: '600' },
+  emailInput: {
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: COLORS.onSurface,
+    backgroundColor: COLORS.surfaceLow,
+  },
+  methodRow: { flexDirection: 'row', gap: 8 },
+  methodChip: {
+    flex: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    backgroundColor: COLORS.surfaceLow,
+    alignItems: 'center',
+  },
+  methodChipActive: { backgroundColor: COLORS.primaryTint, borderColor: COLORS.primary },
+  methodChipText: { fontSize: 11, fontWeight: '600', color: COLORS.onSurfaceVariant },
+  methodChipTextActive: { color: COLORS.primary, fontWeight: '700' },
   planCard: {
     backgroundColor: COLORS.surfaceLowest,
     borderRadius: RADII.card,
