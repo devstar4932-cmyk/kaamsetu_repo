@@ -23,6 +23,11 @@ server {
         add_header Cache-Control "public, immutable";
     }
 
+    location /api/ {
+        default_type application/json;
+        return 503 '{"error":"API backend not configured on this static Admin host. Set VITE_API_BASE_URL at build time or set your Backend URL in the left sidebar."}';
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }

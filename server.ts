@@ -56,7 +56,7 @@ function isOriginAllowed(origin: string): boolean {
   if (/^https:\/\/[a-z0-9-]+-[a-z0-9-]+\.cloudshell\.dev$/i.test(origin)) {
     return true;
   }
-  if (/^https:\/\/ais-(dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(origin)) {
+  if (/^https:\/\/ais-(dev|pre)-[a-z0-9-]+(?:\.[a-z0-9-]+)+\.run\.app$/i.test(origin)) {
     return true;
   }
   return false;
@@ -268,11 +268,12 @@ async function startServer() {
   }
 
   app.get('/api/health', (_req: Request, res: Response) => {
+    const liveCount = dataOrchestrator.getInMemorySchemes().length;
     res.json({
       ok: true,
       backend: 'express',
       geminiConfigured: Boolean(getGeminiClient()),
-      schemeCount: BACKEND_SCHEMES.length,
+      schemeCount: liveCount || BACKEND_SCHEMES.length,
       liveVoiceEnabled: Boolean(liveAi),
     });
   });
@@ -1956,6 +1957,32 @@ async function startServer() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to transcribe audio.';
       res.status(502).json({ error: message });
+    }
+  });
+
+  // Return clean JSON 404 for unknown /api routes so they never fall through to Vite's :8080 proxy loop or SPA HTML
+  app.use('/api', (req: Request, res: Response) => {
+    res.status(404).json({
+      error: `API endpoint not found: ${req.method} ${req.originalUrl.split('?')[0]}`,
+    });
+  });
+
+  // Return JSON for body-parser / Express API errors (e.g. 413 Payload Too Large, malformed JSON)
+  app.use((err: unknown, req: Request, res: Response, next: (e?: unknown) => void) => {
+    if (!req.originalUrl.startsWith('/api')) {
+      next(err);
+      return;
+    }
+    const status =
+      err && typeof err === 'object' && 'status' in err && typeof err.status === 'number'
+        ? err.status
+        : err && typeof err === 'object' && 'statusCode' in err && typeof err.statusCode === 'number'
+          ? err.statusCode
+          : 500;
+    const message =
+      err instanceof Error ? err.message : 'Unexpected server error while handling API request.';
+    if (!res.headersSent) {
+      res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
     }
   });
 

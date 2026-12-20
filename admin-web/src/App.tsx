@@ -1739,6 +1739,34 @@ export default function App() {
                     }`}
                   >
                     <span className="font-medium">{catalogFeedback.message}</span>
+                    {catalogFeedback.type === 'error' &&
+                      /unreachable|failed to fetch/i.test(catalogFeedback.message) && (
+                        <div className="flex flex-col gap-1.5 pt-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="url"
+                              value={customApiDraft}
+                              onChange={(e) => {
+                                setCustomApiDraft(e.target.value);
+                                setApiBaseFeedback(null);
+                              }}
+                              placeholder="https://your-backend-url.run.app or http://localhost:3000"
+                              aria-label="Override Backend API URL"
+                              className="flex-1 min-w-[220px] px-3 py-1.5 rounded-[8px] bg-surface-lowest border border-outline-variant text-xs font-mono text-on-surface focus:border-primary focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveCustomApiUrl()}
+                              className="px-3 py-1.5 rounded-[8px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer whitespace-nowrap"
+                            >
+                              Connect &amp; Retry
+                            </button>
+                          </div>
+                          {apiBaseFeedback && (
+                            <p className="text-[11px] text-on-warning-container">{apiBaseFeedback}</p>
+                          )}
+                        </div>
+                      )}
                     {catalogFeedback.sources && catalogFeedback.sources.length > 0 && (
                       <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         <span className="text-on-surface-variant">Sources:</span>
