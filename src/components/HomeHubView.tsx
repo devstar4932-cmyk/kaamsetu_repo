@@ -12,6 +12,7 @@ interface HomeHubViewProps {
   language: string;
   schemes: SchemeDefinition[];
   activeScheme: SchemeDefinition;
+  hasActiveSession: boolean;
   evaluatedChecklist: ChecklistEvaluatedItem[];
   uploadedDoc: UploadedDocumentState | null;
   onNavigate: (view: AppView) => void;
@@ -24,6 +25,7 @@ export function HomeHubView({
   language,
   schemes,
   activeScheme,
+  hasActiveSession,
   evaluatedChecklist,
   uploadedDoc,
   onNavigate,
@@ -363,71 +365,117 @@ export function HomeHubView({
       {/* Right Sidebar (4 cols) */}
       <aside className="lg:col-span-4 flex flex-col gap-4">
         <section className="bg-surface-lowest border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-headline text-[18px] font-semibold text-on-surface">
-              {t.activeSession}
-            </h2>
-            <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-xs font-semibold tabular-nums whitespace-nowrap shrink-0">
-              {formatStr(p.readyOfTotalTpl, { ready: readyCount, total: evaluatedChecklist.length })}
-            </span>
-          </div>
+          {hasActiveSession ? (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-headline text-[18px] font-semibold text-on-surface">
+                  {t.activeSession}
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-xs font-semibold tabular-nums whitespace-nowrap shrink-0">
+                  {formatStr(p.readyOfTotalTpl, {
+                    ready: readyCount,
+                    total: evaluatedChecklist.length,
+                  })}
+                </span>
+              </div>
 
-          <div className="flex flex-col gap-1">
-            <span className="text-[15px] font-semibold text-on-surface">
-              {activeScheme.name}
-            </span>
-            <p className="text-sm text-on-surface-variant leading-relaxed">
-              {uploadedDoc?.confirmed
-                ? (() => {
-                    const tpl = p.docConfirmedTpl;
-                    const idx = tpl.indexOf('{fileName}');
-                    if (idx === -1) return `${formatStr(tpl, { fileName: uploadedDoc.fileName })} `;
-                    const before = tpl.slice(0, idx);
-                    const after = tpl.slice(idx + '{fileName}'.length);
-                    return (
-                      <>
-                        {before}
-                        <bdi dir="ltr" className="font-mono text-[13px]">
-                          {uploadedDoc.fileName}
-                        </bdi>
-                        {after}{' '}
-                      </>
-                    );
-                  })()
-                : `${p.noDocUploadedYet} `}
-              {needsCheckCount > 0 && formatStr(p.needsCheckCountTpl, { count: needsCheckCount })}
-              {needsCheckCount > 0 && missingCount > 0 ? ' · ' : ''}
-              {missingCount > 0
-                ? formatStr(p.missingCountTpl, { count: missingCount })
-                : needsCheckCount > 0
-                  ? ''
-                  : p.allItemsChecked}
-            </p>
-          </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-[15px] font-semibold text-on-surface">
+                  {activeScheme.name}
+                </span>
+                <p className="text-sm text-on-surface-variant leading-relaxed">
+                  {uploadedDoc?.confirmed
+                    ? (() => {
+                        const tpl = p.docConfirmedTpl;
+                        const idx = tpl.indexOf('{fileName}');
+                        if (idx === -1) return `${formatStr(tpl, { fileName: uploadedDoc.fileName })} `;
+                        const before = tpl.slice(0, idx);
+                        const after = tpl.slice(idx + '{fileName}'.length);
+                        return (
+                          <>
+                            {before}
+                            <bdi dir="ltr" className="font-mono text-[13px]">
+                              {uploadedDoc.fileName}
+                            </bdi>
+                            {after}{' '}
+                          </>
+                        );
+                      })()
+                    : `${p.noDocUploadedYet} `}
+                  {needsCheckCount > 0 && formatStr(p.needsCheckCountTpl, { count: needsCheckCount })}
+                  {needsCheckCount > 0 && missingCount > 0 ? ' · ' : ''}
+                  {missingCount > 0
+                    ? formatStr(p.missingCountTpl, { count: missingCount })
+                    : needsCheckCount > 0
+                      ? ''
+                      : p.allItemsChecked}
+                </p>
+              </div>
 
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => onNavigate('report')}
-              className="w-full px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
-            >
-              {t.openReport}
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('workspace')}
-              className="w-full px-4 py-2.5 rounded-[10px] bg-surface-low text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-container transition-colors cursor-pointer ks-focus"
-            >
-              {p.openWorkspaceBtn}
-            </button>
-            <button
-              type="button"
-              onClick={onClearSession}
-              className="w-full px-4 py-2 rounded-[10px] bg-surface-lowest text-on-surface-variant border border-outline-variant text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer ks-focus"
-            >
-              {t.clearSession}
-            </button>
-          </div>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('report')}
+                  className="w-full px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
+                >
+                  {t.openReport}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('workspace')}
+                  className="w-full px-4 py-2.5 rounded-[10px] bg-surface-low text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-container transition-colors cursor-pointer ks-focus"
+                >
+                  {p.openWorkspaceBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={onClearSession}
+                  className="w-full px-4 py-2 rounded-[10px] bg-surface-lowest text-on-surface-variant border border-outline-variant text-xs font-semibold hover:bg-surface-low transition-colors cursor-pointer ks-focus"
+                >
+                  {t.clearSession}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-headline text-[18px] font-semibold text-on-surface">
+                  {t.activeSession}
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-surface-low border border-outline-variant text-on-surface-variant text-xs font-semibold whitespace-nowrap shrink-0">
+                  {language === 'hi' ? 'शुरू करने के लिए तैयार' : 'No scheme selected'}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="text-[15px] font-semibold text-on-surface">
+                  {language === 'hi' ? 'अभी कोई सक्रिय सत्र नहीं है' : 'No active scheme session'}
+                </span>
+                <p className="text-sm text-on-surface-variant leading-relaxed">
+                  {language === 'hi'
+                    ? 'सभी योजनाओं से बोलकर पूछें, या दस्तावेज़ जांच सूची शुरू करने के लिए सूची से कोई योजना चुनें।'
+                    : 'Ask by voice across all Central & State schemes, or choose a scheme from the catalog to start your document readiness check.'}
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('voice')}
+                  className="w-full px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer ks-focus"
+                >
+                  {t.entryVoiceTitle}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('directory')}
+                  className="w-full px-4 py-2.5 rounded-[10px] bg-surface-low text-primary border border-outline-variant text-xs font-semibold hover:bg-surface-container transition-colors cursor-pointer ks-focus"
+                >
+                  {t.exploreDirectory}
+                </button>
+              </div>
+            </>
+          )}
         </section>
 
         <section className="bg-surface-low border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col gap-3">

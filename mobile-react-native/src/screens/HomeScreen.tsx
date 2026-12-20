@@ -10,10 +10,12 @@ export type MobileTabTarget = 'home' | 'schemes' | 'voice' | 'report' | 'documen
 interface HomeScreenProps {
   schemes: MobileScheme[];
   activeScheme: MobileScheme;
+  hasActiveSession: boolean;
   catalogSource: 'live' | 'offline';
   loadingCatalog: boolean;
   onRetrySync: () => void;
   onSelectScheme: (schemeId: string, destination: 'voice' | 'document' | 'report') => void;
+  onClearSession: () => void;
   onNavigateTab: (tab: MobileTabTarget) => void;
   strings: MobileStrings;
 }
@@ -21,10 +23,12 @@ interface HomeScreenProps {
 export function HomeScreen({
   schemes,
   activeScheme,
+  hasActiveSession,
   catalogSource,
   loadingCatalog,
   onRetrySync,
   onSelectScheme,
+  onClearSession,
   onNavigateTab,
   strings,
 }: HomeScreenProps) {
@@ -120,34 +124,73 @@ export function HomeScreen({
         </TouchableOpacity>
       </View>
 
-      {/* Current Session Resume Card */}
+      {/* Current Session Card */}
       <View style={styles.sessionCard}>
-        <View style={styles.rowBetween}>
-          <Text style={styles.eyebrow}>{strings.home.currentSession}</Text>
-          <View style={styles.readyPill}>
-            <Text style={styles.readyPillText}>
-              {readyCount} / {totalCount} {strings.home.readyLabel}
+        {hasActiveSession ? (
+          <>
+            <View style={styles.rowBetween}>
+              <Text style={styles.eyebrow}>{strings.home.currentSession}</Text>
+              <View style={styles.readyPill}>
+                <Text style={styles.readyPillText}>
+                  {readyCount} / {totalCount} {strings.home.readyLabel}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.sessionTitle}>{activeScheme.name}</Text>
+            <Text style={styles.sessionMeta}>
+              {activeScheme.stateLabel} · {activeScheme.portalLabel}
             </Text>
-          </View>
-        </View>
-        <Text style={styles.sessionTitle}>{activeScheme.name}</Text>
-        <Text style={styles.sessionMeta}>
-          {activeScheme.stateLabel} · {activeScheme.portalLabel}
-        </Text>
-        <View style={styles.sessionActions}>
-          <TouchableOpacity
-            style={styles.resumeBtn}
-            onPress={() => onNavigateTab('report')}
-          >
-            <Text style={styles.resumeBtnText}>{strings.home.resumeReport}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.outlineBtn}
-            onPress={() => onNavigateTab('document')}
-          >
-            <Text style={styles.outlineBtnText}>{strings.home.scanPaper}</Text>
-          </TouchableOpacity>
-        </View>
+            <View style={styles.sessionActions}>
+              <TouchableOpacity
+                style={styles.resumeBtn}
+                onPress={() => onNavigateTab('report')}
+              >
+                <Text style={styles.resumeBtnText}>{strings.home.resumeReport}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.outlineBtn}
+                onPress={() => onNavigateTab('document')}
+              >
+                <Text style={styles.outlineBtnText}>{strings.home.scanPaper}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.outlineBtn}
+                onPress={onClearSession}
+              >
+                <Text style={styles.outlineBtnText}>Clear</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={styles.rowBetween}>
+              <Text style={styles.eyebrow}>{strings.home.currentSession}</Text>
+              <View style={[styles.readyPill, { backgroundColor: COLORS.surfaceLow }]}>
+                <Text style={[styles.readyPillText, { color: COLORS.onSurfaceVariant }]}>
+                  No scheme selected
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.sessionTitle}>No active scheme session</Text>
+            <Text style={styles.sessionMeta}>
+              Ask by voice across all schemes, or tap a scheme below to begin a checklist.
+            </Text>
+            <View style={styles.sessionActions}>
+              <TouchableOpacity
+                style={styles.resumeBtn}
+                onPress={() => onNavigateTab('voice')}
+              >
+                <Text style={styles.resumeBtnText}>{strings.home.askVoiceTitle}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.outlineBtn}
+                onPress={() => onNavigateTab('schemes')}
+              >
+                <Text style={styles.outlineBtnText}>{strings.home.viewAll}</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
       </View>
 
       {/* Featured Schemes from Live DB */}

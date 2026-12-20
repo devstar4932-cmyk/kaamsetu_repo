@@ -262,10 +262,12 @@ export default function App() {
           <HomeScreen
             schemes={schemes}
             activeScheme={activeScheme}
+            hasActiveSession={hasExplicitSchemeSelection}
             catalogSource={catalogSource}
             loadingCatalog={loadingCatalog}
             onRetrySync={() => void syncFromBackend()}
             onSelectScheme={handleSelectScheme}
+            onClearSession={handleClearSession}
             onNavigateTab={setRoute}
             strings={strings}
           />

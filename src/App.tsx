@@ -119,6 +119,7 @@ export default function App() {
   const [chatByScheme, setChatByScheme] = useState<Record<string, ChatMessage[]>>({});
 
   const saveTimerRef = useRef<number | null>(null);
+  const persistedSessionIdsRef = useRef<Set<string>>(new Set());
 
   const hydrateSchemeSelection = useCallback((loaded: SchemeDefinition[]) => {
     setSchemes(loaded);
@@ -190,14 +191,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authReady || !authUser || !authUser.emailVerified) return;
+    if (!authReady || !authUser || !authUser.emailVerified) {
+      persistedSessionIdsRef.current.clear();
+      return;
+    }
     let cancelled = false;
     void loadUserSessionsFromFirestore()
       .then((saved) => {
         if (cancelled) return;
         const nextAnswers: Record<string, Record<string, number>> = {};
         for (const [schemeId, rec] of Object.entries(saved)) {
-          nextAnswers[schemeId] = rec.answers;
+          persistedSessionIdsRef.current.add(schemeId);
+          if (Object.keys(rec.answers || {}).length > 0) {
+            nextAnswers[schemeId] = rec.answers;
+          }
         }
         if (Object.keys(nextAnswers).length > 0) {
           setAnswersByScheme((prev) => ({ ...prev, ...nextAnswers }));
@@ -228,12 +235,20 @@ export default function App() {
     [activeScheme, activeAnswers, activeDoc]
   );
 
-  // Debounced non-sensitive Firestore sync when signed in (no-op in session-only memory mode)
+  // Debounced non-sensitive Firestore sync when signed in & a real scheme session is active
   useEffect(() => {
     if (!authReady || !authUser || !authUser.emailVerified || !activeScheme) return;
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
     }
+    const hasSessionPayload =
+      hasExplicitSchemeSelection &&
+      (Object.keys(activeAnswers).length > 0 || Boolean(activeDoc));
+    if (!hasSessionPayload) {
+      return;
+    }
+
     const readyCount = evaluatedChecklist.filter((i) => i.status === 'ready').length;
     const totalCount = evaluatedChecklist.length;
     const docSummary = activeDoc?.confirmed
@@ -244,6 +259,7 @@ export default function App() {
       : undefined;
 
     saveTimerRef.current = window.setTimeout(() => {
+      persistedSessionIdsRef.current.add(activeScheme.id);
       void saveUserSessionToFirestore({
         schemeId: activeScheme.id,
         schemeName: activeScheme.name,
@@ -284,6 +300,7 @@ export default function App() {
     authReady,
     authUser,
     activeScheme,
+    hasExplicitSchemeSelection,
     language,
     activeAnswers,
     activeDoc,
@@ -589,7 +606,26 @@ export default function App() {
     [activeScheme]
   );
 
+  const clearAllFirestoreSessions = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (!authUser?.emailVerified) return;
+    const idsToDelete = new Set<string>([
+      ...persistedSessionIdsRef.current,
+      ...Object.keys(answersByScheme),
+      ...Object.keys(docByScheme),
+      ...(activeScheme ? [activeScheme.id] : []),
+    ]);
+    persistedSessionIdsRef.current.clear();
+    idsToDelete.forEach((id) => {
+      void deleteUserSessionFromFirestore(id).catch(() => {});
+    });
+  }, [activeScheme, answersByScheme, docByScheme, authUser]);
+
   const handleClearSession = useCallback(() => {
+    clearAllFirestoreSessions();
     setAnswersByScheme({});
     setDocByScheme({});
     setChatByScheme({});
@@ -599,22 +635,17 @@ export default function App() {
     if (defaultScheme) {
       setActiveSchemeId(defaultScheme.id);
     }
-    if (authUser?.emailVerified && activeScheme) {
-      void deleteUserSessionFromFirestore(activeScheme.id).catch(() => {});
-    }
-  }, [activeScheme, authUser, schemes]);
+  }, [clearAllFirestoreSessions, schemes]);
 
   const handleStartNewCheck = useCallback(() => {
+    clearAllFirestoreSessions();
     setAnswersByScheme({});
     setDocByScheme({});
     setChatByScheme({});
     setHasExplicitSchemeSelection(false);
     setSessionVersion((v) => v + 1);
-    if (authUser?.emailVerified && activeScheme) {
-      void deleteUserSessionFromFirestore(activeScheme.id).catch(() => {});
-    }
     setCurrentView('intake');
-  }, [activeScheme, authUser]);
+  }, [clearAllFirestoreSessions]);
 
   if (schemesLoading || !activeScheme) {
     return (
@@ -751,6 +782,7 @@ export default function App() {
           language={language}
           schemes={schemes}
           activeScheme={activeScheme}
+          hasActiveSession={hasExplicitSchemeSelection}
           evaluatedChecklist={evaluatedChecklist}
           uploadedDoc={activeDoc}
           onNavigate={navigate}
